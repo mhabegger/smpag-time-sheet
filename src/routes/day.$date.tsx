@@ -49,6 +49,7 @@ import { SubmitDialog } from "@/components/submit-dialog";
 import { HelpDialog } from "@/components/help-dialog";
 import { TierSelector, useModelTier } from "@/components/tier-selector";
 import { useProjectRefresh } from "@/components/use-project-refresh";
+import { useQueueWatch } from "@/components/use-queue-watch";
 import type {
   ChatRef,
   NonWorkSegment,
@@ -211,12 +212,13 @@ function DayView() {
     setNonWork(next);
   };
 
-  // ---- polling while analyzing ----
-  React.useEffect(() => {
-    if (!analyzing) return;
-    const t = setInterval(() => router.invalidate(), 2500);
-    return () => clearInterval(t);
-  }, [analyzing, router]);
+  // ---- polling while analyzing: reload once this day leaves the queue ----
+  useQueueWatch(
+    analyzing,
+    "queued",
+    (q) => (q.running.includes(date) || q.pending.includes(date) ? "queued" : "done"),
+    () => router.invalidate()
+  );
 
   const [autoRefresh, setAutoRefresh] = React.useState(false);
   React.useEffect(() => {
