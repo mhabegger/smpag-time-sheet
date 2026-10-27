@@ -9,8 +9,13 @@ import type {
   PaginatedResponse,
 } from "./types.js";
 
+/** Max ZEP requests in flight — callers fan out freely, this bounds the burst. */
+const MAX_CONCURRENT = 8;
+
 export class ZepClient {
   private http: AxiosInstance;
+  private active = 0;
+  private waiting: (() => void)[] = [];
 
   constructor() {
     const env = getEnv();
@@ -77,24 +82,47 @@ export class ZepClient {
     await this.http.delete(`/attendances/${id}`);
   }
 
-  /** Generic paginated fetch - collects all pages */
+  /** Run a request under the concurrency limit. */
+  private async limited<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.active >= MAX_CONCURRENT)
+      await new Promise<void>((r) => this.waiting.push(r));
+    this.active++;
+    try {
+      return await fn();
+    } finally {
+      this.active--;
+      this.waiting.shift()?.();
+    }
+  }
+
+  /** GET with backoff on 429/503 (parallel fetches can trip rate limits). */
+  private async get<T>(url: string, params: Record<string, string | number>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return (await this.limited(() => this.http.get<T>(url, { params }))).data;
+      } catch (err) {
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if ((status !== 429 && status !== 503) || attempt >= 4) throw err;
+        const retryAfter = Number(
+          axios.isAxiosError(err) ? err.response?.headers["retry-after"] : NaN
+        );
+        const wait = retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt;
+        await new Promise((r) => setTimeout(r, Math.min(wait, 10_000)));
+      }
+    }
+  }
+
+  /** Generic paginated fetch: page 1 tells how many pages, the rest run in parallel. */
   private async fetchAllPages<T>(
     url: string,
     params: Record<string, string> = {}
   ): Promise<T[]> {
-    const allItems: T[] = [];
-    let page = 1;
-
-    while (true) {
-      const resp = await this.http.get<PaginatedResponse<T>>(url, {
-        params: { ...params, limit: 100, page },
-      });
-      allItems.push(...resp.data.data);
-
-      if (page >= resp.data.meta.last_page) break;
-      page++;
-    }
-
-    return allItems;
+    const page = (n: number) =>
+      this.get<PaginatedResponse<T>>(url, { ...params, limit: 100, page: n });
+    const first = await page(1);
+    const rest = await Promise.all(
+      Array.from({ length: Math.max(0, first.meta.last_page - 1) }, (_, i) => page(i + 2))
+    );
+    return [first, ...rest].flatMap((r) => r.data);
   }
 }
