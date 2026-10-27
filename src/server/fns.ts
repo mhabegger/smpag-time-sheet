@@ -75,6 +75,12 @@ export const ocrScreenshot = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<string> => {
     const { containedPath } = await import("./screenshots.js");
     containedPath(data.path); // throws for paths outside the screenshots root
+    // Filenames start with the day ("YYYY-MM-DD_HH-MM-SS_...") → share its OCR cache.
+    const date = /(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}_[^\\/]*$/.exec(data.path)?.[1];
+    if (date) {
+      const { getOcrTexts } = await import("./ocr-cache.js");
+      return (await getOcrTexts(date, [data.path])).get(data.path) ?? "";
+    }
     const { ocrImages } = await import("../manictime/ocr.js");
     const results = await ocrImages([data.path]);
     return results[0]?.text ?? "";

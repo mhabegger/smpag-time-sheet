@@ -13,6 +13,7 @@ import {
 } from "date-fns";
 import { getUsageRange } from "./manictime.js";
 import { getDayDump } from "./dump-cache.js";
+import { clearOcrCache } from "./ocr-cache.js";
 
 export { getDayDump, invalidateDayDump } from "./dump-cache.js";
 import { renderTimelineText, hhmm } from "../manictime/timeline-lib.js";
@@ -381,6 +382,8 @@ export async function submitDay(
         r.status = r.suggestions.length === 0 ? "submitted" : "analyzed";
       }
     });
+    // Fully booked → nothing will re-analyze this day; drop its OCR cache.
+    if (updated.status === "submitted") await clearOcrCache(date).catch(() => {});
 
     return { record: updated, result };
   } finally {
