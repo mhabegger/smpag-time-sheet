@@ -46,7 +46,12 @@ Pick a model tier per analysis (Fast / Balanced / Best selector, top-right):
 |------|-------|----------------------|
 | **Fast** | Haiku 4.5 | a few seconds |
 | **Balanced** | Sonnet 5 | ~10–20 s |
-| **Best** (default) | Opus 5.5 | ~20–40 s |
+| **Best** (default) | Opus 5.5 | ~15–60 s (busy days take longest) |
+
+Most of the time is output: thinking plus the entry list. Batch catch-up
+("Analyze next 5" / "All missing") therefore runs at **low effort** (no thinking),
+which takes a busy Opus day from ~60 s to ~20 s. A single day keeps the normal
+effort.
 
 All tiers use the official `@anthropic-ai/sdk` with the OAuth token Claude
 Code already stores in `~/.claude/.credentials.json` — **no API key needed**,
@@ -58,11 +63,16 @@ call. Order of precedence: real `ANTHROPIC_API_KEY` → subscription OAuth →
 Claude CLI (also used as a fallback if an SDK call fails).
 
 Speed-ups: the rules + the month's project list form a prompt-cached system
-prefix shared by every day of that month, and the queue analyzes up to 3 days
-in parallel.
+prefix shared by every day of that month, the queue analyzes up to 3 days
+in parallel, screenshot OCR is cached per day, the ManicTime dump is shared
+with an open day view, and ZEP project/task lists are fetched in parallel.
 
 Env knobs (`.env`): `TIMESHEET_LLM` (`api`|`cli` to force a backend),
-`TIMESHEET_EFFORT` (`low`…`max`, default `medium`), `TIMESHEET_CONCURRENCY`
+`TIMESHEET_EFFORT` (`low`…`max`, default `medium`), `TIMESHEET_BATCH_EFFORT`
+(effort for multi-day batches, default `low`), `TIMESHEET_SPEED=fast` (opt-in
+fast mode — needs a real API key or usage credits/extra usage on the
+subscription, bills at premium rates; falls back to standard speed when
+refused), `TIMESHEET_CONCURRENCY`
 (parallel analyses, default 3), `TIMESHEET_RANGE_START`,
 `MANICTIME_MCP_PATH`, `MANICTIME_SCREENSHOTS_PATH`.
 
@@ -98,6 +108,8 @@ ID* → *App registrations* → *New registration*):
   without pressing **Add to recurring rules**.
 - `.cache/msal-token-cache.json` — Outlook/Graph sign-in (delete to sign out).
 - `.cache/zep-projects-YYYY-MM.json` — ZEP project/task list per month (24h TTL).
+- `.cache/ocr/YYYY-MM-DD.json` — screenshot OCR text per day; deleted once the
+  day is fully submitted to ZEP.
 - ManicTime is queried through the local MCP server
   (`C:\Program Files\ManicTime\ManicTimeMcp.exe`), spawned on demand.
 
