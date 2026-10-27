@@ -11,10 +11,10 @@ import {
   startOfMonth,
   subMonths,
 } from "date-fns";
-import {
-  getDayActivities,
-  getUsageRange,
-} from "./manictime.js";
+import { getUsageRange } from "./manictime.js";
+import { getDayDump } from "./dump-cache.js";
+
+export { getDayDump, invalidateDayDump } from "./dump-cache.js";
 import { renderTimelineText, hhmm } from "../manictime/timeline-lib.js";
 import { listThumbStrip } from "./screenshots.js";
 import { getDayCalendar } from "./calendar.js";
@@ -40,46 +40,7 @@ import type {
   SuggestedEntry,
   TimelineBucket,
 } from "../lib/types.js";
-import type { Dump } from "../manictime/timeline-lib.js";
 import { endMinutes, ZEP_END_OF_DAY, type SubmitEntry } from "../zep/submit-lib.js";
-
-/* ------------------------------------------------------------------ */
-/* Dump cache — past days are immutable, today gets a short TTL.       */
-/* ------------------------------------------------------------------ */
-
-interface DumpCacheEntry {
-  at: number;
-  fetchedOn: string; // "today" at fetch time — a dump fetched on its own day is partial
-  dump: Dump;
-}
-const g = globalThis as { __tsDumpCache?: Map<string, DumpCacheEntry> };
-const dumpCache = (g.__tsDumpCache ??= new Map<string, DumpCacheEntry>());
-
-/** Drop a day's cached dump so the next load re-queries ManicTime. */
-export function invalidateDayDump(date: string): void {
-  dumpCache.delete(date);
-}
-
-export async function getDayDump(date: string): Promise<Dump> {
-  const today = format(new Date(), "yyyy-MM-dd");
-  const cached = dumpCache.get(date);
-  const fresh =
-    cached &&
-    (date === today
-      ? Date.now() - cached.at < 60_000
-      : cached.fetchedOn !== date); // partial snapshot from the day itself → refetch
-  if (cached && fresh) return cached.dump;
-
-  const dump = await getDayActivities(date);
-  dumpCache.set(date, { at: Date.now(), fetchedOn: today, dump });
-  // simple LRU cap
-  while (dumpCache.size > 12) {
-    const oldest = dumpCache.keys().next().value;
-    if (oldest === undefined) break;
-    dumpCache.delete(oldest);
-  }
-  return dump;
-}
 
 /* ------------------------------------------------------------------ */
 /* Dashboard                                                           */

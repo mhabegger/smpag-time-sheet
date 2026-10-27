@@ -10,7 +10,7 @@
 
 import { format, parseISO } from "date-fns";
 import { renderTimelineText } from "../manictime/timeline-lib.js";
-import { getDayActivities } from "./manictime.js";
+import { getDayDump } from "./dump-cache.js";
 import { getOcrSamples } from "./screenshots.js";
 import {
   getAttendancesByDay,
@@ -235,7 +235,7 @@ export async function analyzeDay(
     const isToday = date === today;
 
     const [dump, ocr, zepByDay, projectListText, options, recurringMemory, calendar] = await Promise.all([
-      getDayActivities(date),
+      getDayDump(date),
       getOcrSamples(date, 30),
       getAttendancesByDay(date, date),
       getProjectLeafListText(date),
@@ -528,7 +528,7 @@ export async function editEntries(
     // Only fetch/parse the (large) timeline when the user references a gap —
     // for row edits the numbered list is enough, and a lean prompt keeps fast
     // models reliable at emitting operations.
-    gapRefsPresent ? getDayActivities(date).catch(() => null) : Promise.resolve(null),
+    gapRefsPresent ? getDayDump(date).catch(() => null) : Promise.resolve(null),
     getAttendancesByDay(date, date),
     getProjectLeafListText(date),
     getProjectOptions(date),
