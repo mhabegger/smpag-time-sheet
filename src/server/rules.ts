@@ -85,6 +85,7 @@ If the user provided context notes for the day (e.g. "customer visit at CHM 9-12
 - 70-89: strong inference from apps/titles
 - 40-69: plausible but ambiguous — explain in "reasoning"
 - <40: guess — prefer _26-Unclear/Unklar or leave for the user
+- "reasoning" is ONLY for entries below 70 (one short sentence). For 70+ set it to null.
 
 ## Notes style
 Short, concrete, factual: what was worked on, with identifiers (PR #, ticket, customer, doc name). German or English matching the content is fine. Never invent details.

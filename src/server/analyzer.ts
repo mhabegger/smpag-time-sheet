@@ -22,7 +22,7 @@ import { loadDay, updateDay, emptyRecord } from "./store.js";
 import { CLASSIFICATION_RULES, EDIT_RULES } from "./rules.js";
 import { loadRecurringMemory } from "./recurring-memory.js";
 import { getDayCalendar } from "./calendar.js";
-import { runAnalysis, runEditOps, type ModelTier, DEFAULT_TIER } from "./llm.js";
+import { runAnalysis, runEditOps, type Effort, type ModelTier, DEFAULT_TIER } from "./llm.js";
 import type { CalendarEvent, ChatRef } from "../lib/types.js";
 import { timeToMin, minToTime, snap15 } from "../lib/utils.js";
 import type {
@@ -220,7 +220,8 @@ function fmtLocked(entries: SuggestedEntry[]): string {
 
 export async function analyzeDay(
   date: string,
-  tier: ModelTier = DEFAULT_TIER
+  tier: ModelTier = DEFAULT_TIER,
+  effort?: Effort
 ): Promise<DayRecord> {
   const prior = (await loadDay(date)) ?? emptyRecord(date);
   const locked = prior.suggestions.filter((s) => s.locked);
@@ -300,7 +301,7 @@ export async function analyzeDay(
       .filter(Boolean)
       .join("\n");
 
-    const { result, backendLabel } = await runAnalysis({ system, user }, tier);
+    const { result, backendLabel } = await runAnalysis({ system, user }, tier, effort);
 
     const validKeys = new Set(
       options.map((o) => `${o.projectName} ${o.taskName}`)

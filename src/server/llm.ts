@@ -37,19 +37,52 @@ export const TIER_LABEL: Record<ModelTier, string> = {
   best: "Best · Opus 5.5",
 };
 
-type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** Haiku 4.5 rejects the effort parameter; everything newer accepts it. */
 function supportsEffort(model: string): boolean {
   return !model.startsWith("claude-haiku");
 }
 
-/** Analysis effort (Opus 5.5 defaults to medium; override via TIMESHEET_EFFORT). */
-function analysisEffort(): Effort {
-  const e = process.env.TIMESHEET_EFFORT;
+function parseEffort(e: string | undefined, fallback: Effort): Effort {
   return e === "low" || e === "medium" || e === "high" || e === "xhigh" || e === "max"
     ? e
-    : "medium";
+    : fallback;
+}
+
+/** Analysis effort (Opus 5.5 defaults to medium; override via TIMESHEET_EFFORT). */
+function analysisEffort(): Effort {
+  return parseEffort(process.env.TIMESHEET_EFFORT, "medium");
+}
+
+/**
+ * Effort for batch catch-up (several days queued at once). Thinking tokens
+ * dominate analysis time and every day gets reviewed by the user anyway.
+ * Override via TIMESHEET_BATCH_EFFORT.
+ */
+export function batchEffort(): Effort {
+  return parseEffort(process.env.TIMESHEET_BATCH_EFFORT, "low");
+}
+
+/**
+ * Fast mode (`speed: "fast"`): much higher output tokens/s at premium pricing.
+ * Opt-in via TIMESHEET_SPEED=fast — on a Claude subscription it only works with
+ * usage credits (extra usage) enabled, so it must never switch on by itself.
+ * When the API refuses it, the call is retried at standard speed and fast mode
+ * stays off for that model until the server restarts.
+ */
+const FAST_BETA = "fast-mode-2026-02-01";
+const gFast = globalThis as { __tsFastUnavailable?: Set<string> };
+const fastUnavailable = (gFast.__tsFastUnavailable ??= new Set<string>());
+
+function wantsFast(model: string): boolean {
+  return process.env.TIMESHEET_SPEED === "fast" && !fastUnavailable.has(model);
+}
+
+/** Did the API reject the request because of the fast-mode `speed` setting? */
+function isFastRejection(err: unknown): boolean {
+  const e = err as { status?: number; message?: string };
+  return (e.status === 400 || e.status === 429) && /fast mode|speed/i.test(e.message ?? "");
 }
 
 /** Required first system block for subscription tokens on non-Haiku models. */
@@ -80,7 +113,7 @@ const EntrySchema = z.object({
   confidence: z.number().describe("0-100"),
   reasoning: z
     .union([z.string(), z.null()])
-    .describe("One short sentence explaining ambiguous classifications, else null"),
+    .describe("Only when confidence < 70: one short sentence why; otherwise null"),
 });
 
 const NonWorkSchema = z.object({
@@ -95,7 +128,7 @@ const NonWorkSchema = z.object({
 export const AnalysisSchema = z.object({
   summary: z
     .string()
-    .describe("2-3 sentence plain-language summary of the working day"),
+    .describe("1-2 sentence plain-language summary of the working day"),
   entries: z.array(EntrySchema),
   nonWork: z.array(NonWorkSchema),
 });
@@ -224,7 +257,7 @@ async function runViaApi<T>(
   model: string,
   oauth: boolean,
   effort: Effort
-): Promise<T> {
+): Promise<{ result: T; fast: boolean }> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const { zodOutputFormat } = await import("@anthropic-ai/sdk/helpers/zod");
 
@@ -236,13 +269,13 @@ async function runViaApi<T>(
     ...(i === systemTexts.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}),
   }));
 
-  const call = (accessToken?: string) => {
-    const client = accessToken
-      ? new Anthropic({
-          authToken: accessToken,
-          defaultHeaders: { "anthropic-beta": "oauth-2025-04-20" },
-        })
-      : new Anthropic();
+  let fast = wantsFast(model);
+  const send = (accessToken?: string) => {
+    const betas = [...(accessToken ? ["oauth-2025-04-20"] : []), ...(fast ? [FAST_BETA] : [])];
+    const client = new Anthropic({
+      ...(accessToken ? { authToken: accessToken } : {}),
+      ...(betas.length ? { defaultHeaders: { "anthropic-beta": betas.join(",") } } : {}),
+    });
     return client.messages.parse({
       model,
       max_tokens: 16000,
@@ -252,7 +285,21 @@ async function runViaApi<T>(
         format: zodOutputFormat(schema as ZodType<object>),
         ...(supportsEffort(model) ? { effort } : {}),
       },
+      ...(fast ? { speed: "fast" as const } : {}),
     });
+  };
+  const call = async (accessToken?: string) => {
+    try {
+      return await send(accessToken);
+    } catch (err) {
+      if (!fast || !isFastRejection(err)) throw err;
+      console.warn(
+        `[llm] fast mode unavailable for ${model}, using standard speed: ${err instanceof Error ? err.message : err}`
+      );
+      fastUnavailable.add(model);
+      fast = false;
+      return send(accessToken);
+    }
   };
 
   let response;
@@ -278,7 +325,7 @@ async function runViaApi<T>(
     throw new Error("Model output was cut off (max_tokens) — try again.");
   const parsed = response.parsed_output;
   if (!parsed) throw new Error("Model returned no parseable structured output");
-  return schema.parse(parsed);
+  return { result: schema.parse(parsed), fast };
 }
 
 /* ------------------------------------------------------------------ */
@@ -418,8 +465,8 @@ async function runStructured<T>(
   const flat = () => [...prompt.system, prompt.user].join("\n");
   if (backend.kind === "api") {
     try {
-      const result = await runViaApi(prompt, schema, backend.model, backend.oauth, effort);
-      return { result, backendLabel: backend.label };
+      const { result, fast } = await runViaApi(prompt, schema, backend.model, backend.oauth, effort);
+      return { result, backendLabel: fast ? `${backend.label} · fast` : backend.label };
     } catch (err) {
       // OAuth hiccup (429/network/refresh failure) → fall back to the CLI so
       // the user still gets a result. Real-key errors surface as-is.
@@ -438,12 +485,12 @@ async function runStructured<T>(
 const ANALYSIS_HINT = `
 Respond with ONLY a JSON object (no prose, no markdown) with this exact shape:
 {
-  "summary": "2-3 sentence summary of the day",
+  "summary": "1-2 sentence summary of the day",
   "entries": [
     { "from": "HH:mm", "to": "HH:mm", "project": "<exact ZEP project name>",
       "task": "<exact leaf task name>", "subtask": null,
       "note": "short factual description", "billable": null,
-      "confidence": 0-100, "reasoning": null }
+      "confidence": 0-100, "reasoning": "<only when confidence < 70, else null>" }
   ],
   "nonWork": [
     { "from": "HH:mm", "to": "HH:mm", "kind": "lunch"|"private"|"away"|"break"|"meeting"|"commute"|"errand", "note": "what it was, or null" }
@@ -452,9 +499,10 @@ Respond with ONLY a JSON object (no prose, no markdown) with this exact shape:
 
 export async function runAnalysis(
   prompt: PromptParts,
-  tier: ModelTier = DEFAULT_TIER
+  tier: ModelTier = DEFAULT_TIER,
+  effort: Effort = analysisEffort()
 ): Promise<{ result: AnalysisResult; backendLabel: string }> {
-  return runStructured(prompt, AnalysisSchema, tier, analysisEffort(), ANALYSIS_HINT);
+  return runStructured(prompt, AnalysisSchema, tier, effort, ANALYSIS_HINT);
 }
 
 const EDIT_HINT = `
