@@ -333,7 +333,33 @@ function DayView() {
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
+  // j / k move the row cursor through the rows currently shown (follows the
+  // "needs attention" filter, since it walks the rendered table).
+  const moveSelection = (dir: 1 | -1) => {
+    const ids = [...document.querySelectorAll<HTMLElement>("[data-entry-id]")].map(
+      (el) => el.dataset.entryId!
+    );
+    if (ids.length === 0) return;
+    const idx = selectedId ? ids.indexOf(selectedId) : -1;
+    const next =
+      idx === -1 ? ids[dir === 1 ? 0 : ids.length - 1] : ids[Math.max(0, Math.min(ids.length - 1, idx + dir))];
+    setSelectedId(next);
+    document
+      .querySelector(`[data-entry-id="${next}"]`)
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  const toggleSelectedApproval = () => {
+    if (!selectedId) return;
+    changeEntries(
+      entries.map((x) => (x.id === selectedId ? { ...x, approved: !x.approved } : x))
+    );
+  };
+
   useHotkeys({
+    j: () => moveSelection(1),
+    k: () => moveSelection(-1),
+    // only with a row cursor, so Space still scrolls the page otherwise
+    ...(selectedId ? { " ": () => toggleSelectedApproval() } : {}),
     "[": () => gotoDay(-1),
     "]": () => gotoDay(1),
     a: () => void analyze(),
@@ -478,7 +504,18 @@ function DayView() {
         <span>
           Active:{" "}
           <span className="font-medium text-foreground">{fmtDuration(detail.activeMinutes)}</span>
-          {detail.firstActive && <> ({detail.firstActive}–{detail.lastActive})</>}
+          {detail.activeSpans.length > 0 && (
+            <span
+              title={detail.activeSpans.map((s) => `${s.from}–${s.to}`).join("\n")}
+            >
+              {" "}
+              ({detail.activeSpans
+                .slice(0, 3)
+                .map((s) => `${s.from}–${s.to}`)
+                .join(", ")}
+              {detail.activeSpans.length > 3 && `, +${detail.activeSpans.length - 3} more`})
+            </span>
+          )}
         </span>
         <span>
           In ZEP:{" "}

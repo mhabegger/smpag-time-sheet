@@ -26,6 +26,8 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
       ["✓", "(left checkbox) approve — protects the row from AI edits"],
       ["split / merge", "(right buttons) split a row in two / merge down (fills a following gap first, next entry on 2nd click)"],
       ["↑ ↓", "In a time box: move by 15 min"],
+      ["j / k", "Move the row cursor down / up"],
+      ["Space", "Approve / un-approve the row under the cursor"],
       ["n", "Approve the next unapproved row (or the selected one after editing it) and jump to it"],
       ["e", "Add a new entry"],
       ["s", "Open submit dialog"],

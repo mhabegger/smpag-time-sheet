@@ -164,6 +164,8 @@ export interface DayDetail {
   gaps: { from: string; to: string; minutes: number }[];
   firstActive: string | null;
   lastActive: string | null;
+  /** Active stretches of the day (pauses under an hour merged); "to" may be "24:00". */
+  activeSpans: { from: string; to: string }[];
   activeMinutes: number;
   zepEntries: ZepEntryView[];
   screenshots: ScreenshotThumb[];

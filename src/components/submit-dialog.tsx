@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { submitDayToZep } from "@/server/fns";
 import { timeToMin, fmtDuration, cn, endMinOf, fmtTime } from "@/lib/utils";
+import { LONG_DAY_MIN, LOW_CONFIDENCE } from "@/lib/status";
 import type { ProjectTaskOption, SuggestedEntry } from "@/lib/types";
 import type { TaskCandidate } from "@/zep/submit-lib";
 
@@ -60,9 +61,13 @@ export function SubmitDialog({
   React.useEffect(() => {
     if (open) {
       // Default selection: approved & valid entries; if none are approved yet,
-      // fall back to all valid entries.
+      // fall back to the valid entries the analyzer was confident about —
+      // low-confidence rows must be ticked deliberately.
       const approvedValid = entries.filter((e) => e.approved && isValid(e));
-      const base = approvedValid.length > 0 ? approvedValid : entries.filter(isValid);
+      const base =
+        approvedValid.length > 0
+          ? approvedValid
+          : entries.filter((e) => isValid(e) && e.confidence >= LOW_CONFIDENCE);
       setChecked(new Set(base.map((e) => e.id)));
       setPhase("review");
       setResult(null);
@@ -84,6 +89,19 @@ export function SubmitDialog({
     (s, e) => s + Math.max(0, endMinOf(e.to) - timeToMin(e.from)),
     0
   );
+
+  const unreviewed = selected.filter((e) => !e.approved);
+  const lowConf = selected.filter((e) => !e.approved && e.confidence < LOW_CONFIDENCE);
+  const warnings = [
+    unreviewed.length > 0 &&
+      `${unreviewed.length} of ${selected.length} selected entries are not approved yet.`,
+    lowConf.length > 0 &&
+      `${lowConf.length} selected ${lowConf.length === 1 ? "entry has" : "entries have"} confidence below ${LOW_CONFIDENCE}% (${lowConf
+        .map((e) => `${e.from}–${fmtTime(e.to)}`)
+        .join(", ")}).`,
+    totalMin > LONG_DAY_MIN &&
+      `${fmtDuration(totalMin)} is a long day — check that the computer wasn't just left on.`,
+  ].filter((w): w is string => !!w);
 
   const submit = async () => {
     setPhase("submitting");
@@ -155,11 +173,13 @@ export function SubmitDialog({
             <tbody>
               {entries.map((e) => {
                 const valid = isValid(e);
+                const low = !e.approved && e.confidence < LOW_CONFIDENCE;
                 return (
                   <tr
                     key={e.id}
                     className={cn(
                       "[&>td]:border-b [&>td]:border-border/50 [&>td]:py-1.5",
+                      low && "bg-warn/[0.08]",
                       !checked.has(e.id) && "opacity-45"
                     )}
                   >
@@ -185,6 +205,11 @@ export function SubmitDialog({
                     </td>
                     <td className="pr-2 text-xs text-muted-foreground">
                       <div className="line-clamp-2">{e.note}</div>
+                      {low && e.reasoning && (
+                        <div className="mt-0.5 line-clamp-2 text-warn/90" title={e.reasoning}>
+                          {e.reasoning}
+                        </div>
+                      )}
                       {!valid && (
                         <span className="mt-0.5 inline-flex items-center gap-1 text-bad">
                           <AlertTriangle size={11} /> unknown project/task — fix in the
@@ -192,7 +217,10 @@ export function SubmitDialog({
                         </span>
                       )}
                     </td>
-                    <td className="w-12 text-right">
+                    <td className="w-16 text-right whitespace-nowrap">
+                      {e.approved && (
+                        <Check size={12} className="mr-1 inline text-ok" aria-label="approved" />
+                      )}
                       <Badge
                         variant={
                           e.confidence >= 75 ? "ok" : e.confidence >= 45 ? "warn" : "bad"
@@ -207,6 +235,16 @@ export function SubmitDialog({
             </tbody>
           </table>
           </div>
+
+          {warnings.length > 0 && phase === "review" && (
+            <div className="mt-3 shrink-0 space-y-0.5 rounded-md border border-warn/40 bg-warn/10 p-2 text-sm text-warn">
+              {warnings.map((w) => (
+                <div key={w} className="flex items-start gap-1.5">
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {w}
+                </div>
+              ))}
+            </div>
+          )}
 
           {ambiguities.length > 0 && (
             <div className="mt-3 max-h-48 shrink-0 space-y-2 overflow-y-auto rounded-md border border-warn/40 bg-warn/10 p-2 text-sm">

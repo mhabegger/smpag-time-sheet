@@ -35,7 +35,8 @@ pnpm start        # http://localhost:3344
 Press `?` in the app. Dashboard: arrows + `Enter` select/open days, `[` `]`
 prev/next **month**, `a` analyze, `Shift+A` analyze all missing this month,
 `x` ignore. Day view: `[` `]` prev/next day, `a` analyze, `c` context box,
-`/` ask-to-change box, `n` new entry, `s` submit dialog, `x` ignore. Single-
+`/` ask-to-change box, `e` new entry, `j`/`k` move the row cursor, `Space`
+approve the row, `n` approve next, `s` submit dialog, `x` ignore. Single-
 click a day opens it.
 
 ### Analyzer backend & speed
@@ -75,7 +76,6 @@ subscription, bills at premium rates; falls back to standard speed when
 refused), `TIMESHEET_CONCURRENCY`
 (parallel analyses, default 3), `TIMESHEET_RANGE_START`,
 `MANICTIME_MCP_PATH`, `MANICTIME_SCREENSHOTS_PATH`.
-
 
 ### Outlook calendar (optional)
 

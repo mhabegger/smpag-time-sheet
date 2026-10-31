@@ -227,6 +227,26 @@ export async function getMonthData(month?: string): Promise<import("../lib/types
 /* Day detail                                                          */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Active stretches from the 15-min buckets: pauses shorter than an hour are
+ * merged, so a day reads "08:15–12:30, 13:45–18:00" (or "00:00–02:15, …" for
+ * work past midnight) instead of a single first–last range.
+ */
+function spansOf(buckets: TimelineBucket[]): { from: string; to: string }[] {
+  const spans: { from: number; to: number }[] = [];
+  for (const b of buckets) {
+    if (b.activeMin < 1) continue;
+    const start = timeToMin(b.start);
+    const end = start + b.minutes;
+    const last = spans[spans.length - 1];
+    if (last && start - last.to < 60) last.to = end;
+    else spans.push({ from: start, to: end });
+  }
+  const fmt = (m: number) =>
+    `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return spans.map((s) => ({ from: fmt(s.from), to: fmt(Math.min(s.to, 24 * 60)) }));
+}
+
 export async function getDayDetail(date: string): Promise<DayDetail> {
   const today = format(new Date(), "yyyy-MM-dd");
   let record = (await loadDay(date)) ?? emptyRecord(date);
@@ -244,6 +264,7 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
   let firstActive: string | null = null;
   let lastActive: string | null = null;
   let activeMinutes = 0;
+  let activeSpans: { from: string; to: string }[] = [];
 
   if (dumpResult.status === "fulfilled") {
     const t = renderTimelineText(dumpResult.value, 15);
@@ -268,6 +289,7 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     activeMinutes = Math.round(
       t.buckets.reduce((s, b) => s + b.activeSec, 0) / 60
     );
+    activeSpans = spansOf(timeline);
   }
 
   const zepEntries =
@@ -281,6 +303,7 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     gaps,
     firstActive,
     lastActive,
+    activeSpans,
     activeMinutes,
     zepEntries,
     screenshots: screenshots.status === "fulfilled" ? screenshots.value : [],
