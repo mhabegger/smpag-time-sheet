@@ -517,6 +517,20 @@ function DayView() {
             </span>
           )}
         </span>
+        {detail.unattendedMinutes > 0 && (
+          <span
+            className="text-muted-foreground/80"
+            title={`No window switches for a long stretch — machine left on, not counted as active:\n${detail.unattended
+              .map((u) => `${u.from}–${u.to}`)
+              .join("\n")}`}
+          >
+            Unattended:{" "}
+            <span className="font-medium text-foreground/80">
+              {fmtDuration(detail.unattendedMinutes)}
+            </span>{" "}
+            not counted
+          </span>
+        )}
         <span>
           In ZEP:{" "}
           <span className={cn("font-medium", zepMin > 0 ? "text-ok" : "text-foreground")}>
@@ -632,6 +646,7 @@ function DayView() {
             <div className="mt-3">
               <DayTimeline
                 timeline={detail.timeline}
+                unattended={detail.unattended}
                 entries={entries}
                 nonWork={nonWork}
                 zepEntries={detail.zepEntries}
@@ -646,6 +661,7 @@ function DayView() {
           <DayTimeline
             calendar={detail.calendar.status === "ok" ? detail.calendar.events : undefined}
             timeline={detail.timeline}
+            unattended={detail.unattended}
             entries={entries}
             nonWork={nonWork}
             zepEntries={detail.zepEntries}

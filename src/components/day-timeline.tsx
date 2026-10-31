@@ -16,6 +16,8 @@ interface DayTimelineProps {
   zepEntries: ZepEntryView[];
   /** Outlook events; the Calendar row is shown only when this is provided. */
   calendar?: CalendarEvent[];
+  /** Machine-on-but-nobody-there stretches, hatched over the Activity row. */
+  unattended?: { from: string; to: string }[];
   selectedId?: string | null;
   onSelectEntry?: (id: string) => void;
 }
@@ -29,6 +31,7 @@ export function DayTimeline({
   nonWork,
   zepEntries,
   calendar,
+  unattended = [],
   selectedId,
   onSelectEntry,
 }: DayTimelineProps) {
@@ -119,6 +122,26 @@ export function DayTimeline({
                   onMouseEnter={() => setHover(b)}
                   onMouseLeave={() => setHover(null)}
                 />
+              );
+            })}
+            {unattended.map((u) => {
+              const a = timeToMin(u.from);
+              const b = timeToMin(u.to);
+              const w = width(a, b);
+              return (
+                <div
+                  key={`un${u.from}`}
+                  title={`${u.from}–${u.to} unattended — no window switches, not counted as active`}
+                  className="absolute inset-y-0 flex items-center justify-center overflow-hidden rounded-sm border border-dashed border-muted-foreground/50 text-[9px] text-muted-foreground"
+                  style={{
+                    left: `${pos(a)}%`,
+                    width: `${w}%`,
+                    background:
+                      "repeating-linear-gradient(-45deg, var(--background) 0 4px, oklch(0.5 0 0 / 0.35) 4px 8px)",
+                  }}
+                >
+                  {w > 6 ? "unattended" : ""}
+                </div>
               );
             })}
           </Track>

@@ -380,7 +380,11 @@ function DayCell({
         onOpen();
       }}
       onMouseEnter={onSelect}
-      title={`${day.date} — ${meta.label}\nActive ${fmtDuration(day.activeMinutes)} · ZEP ${fmtDuration(day.zepMinutes)}`}
+      title={`${day.date} — ${meta.label}\nActive ${fmtDuration(day.activeMinutes)} · ZEP ${fmtDuration(day.zepMinutes)}${
+        day.unattendedMinutes > 0
+          ? `\nUnattended ${fmtDuration(day.unattendedMinutes)} (machine left on) not counted`
+          : ""
+      }`}
       className={cn(
         "group flex h-24 cursor-pointer select-none flex-col rounded-md p-2 text-left transition-all",
         meta.cellClass,

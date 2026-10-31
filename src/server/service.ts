@@ -14,6 +14,7 @@ import {
 import { getUsageRange } from "./manictime.js";
 import { getDayDump } from "./dump-cache.js";
 import { clearOcrCache } from "./ocr-cache.js";
+import { findUnattended, meetingIntervals } from "./unattended.js";
 
 export { getDayDump, invalidateDayDump } from "./dump-cache.js";
 import { renderTimelineText, hhmm } from "../manictime/timeline-lib.js";
@@ -103,16 +104,37 @@ async function reconcileStaleAnalyzing(record: DayRecord): Promise<DayRecord> {
   });
 }
 
+/**
+ * Unattended minutes per day (machine on, no window switches) — subtracted
+ * from ManicTime's active time so left-on nights don't read as work. The
+ * calendar isn't consulted here (one Graph call per day); the day view and
+ * the analyzer do cut meetings out.
+ */
+async function unattendedByDay(start: string, end: string): Promise<Map<string, number>> {
+  const dates: string[] = [];
+  for (let d = parseISO(start); format(d, "yyyy-MM-dd") <= end; d = addDays(d, 1))
+    dates.push(format(d, "yyyy-MM-dd"));
+  const mins = await Promise.all(
+    dates.map((date) =>
+      findUnattended(date)
+        .then((r) => r.reduce((s, u) => s + u.minutes, 0))
+        .catch(() => 0)
+    )
+  );
+  return new Map(dates.map((d, i) => [d, mins[i]]));
+}
+
 export async function getDashboardData(
   rangeStart?: string
 ): Promise<DashboardData> {
   const start = rangeStart ?? defaultRangeStart();
   const end = format(new Date(), "yyyy-MM-dd");
 
-  const [usage, zepByDay, records] = await Promise.all([
+  const [usage, zepByDay, records, unattended] = await Promise.all([
     getUsageRange(start, end),
     getAttendancesByDay(start, end),
     loadAllDays(),
+    unattendedByDay(start, end),
   ]);
 
   const days: DayOverview[] = [];
@@ -123,7 +145,9 @@ export async function getDashboardData(
   ) {
     const date = format(d, "yyyy-MM-dd");
     const record = records.get(date) ?? null;
-    const activeMin = Math.round(usage.get(date)?.activeMin ?? 0);
+    const rawActive = Math.round(usage.get(date)?.activeMin ?? 0);
+    const unattendedMin = Math.min(rawActive, unattended.get(date) ?? 0);
+    const activeMin = rawActive - unattendedMin;
     const zepList = zepByDay.get(date) ?? [];
     const zepMin = zepList.reduce(
       (s, a) =>
@@ -136,6 +160,7 @@ export async function getDashboardData(
       weekday: (d.getDay() + 6) % 7,
       status: resolveStatus({ record, activeMin, zepMin }),
       activeMinutes: activeMin,
+      unattendedMinutes: unattendedMin,
       zepMinutes: zepMin,
       suggestedMinutes: suggestionMinutes(record ?? undefined),
       hasContext: !!record?.context,
@@ -165,12 +190,13 @@ export async function getMonthData(month?: string): Promise<import("../lib/types
   // Future months have nothing to show.
   const isFuture = monthStart > today;
 
-  const [usage, zepByDay, records] = isFuture
-    ? [new Map(), new Map(), await loadAllDays()]
+  const [usage, zepByDay, records, unattended] = isFuture
+    ? [new Map(), new Map(), await loadAllDays(), new Map<string, number>()]
     : await Promise.all([
         getUsageRange(monthStart, monthEnd),
         getAttendancesByDay(monthStart, monthEnd),
         loadAllDays(),
+        unattendedByDay(monthStart, monthEnd),
       ]);
 
   const days: DayOverview[] = [];
@@ -184,7 +210,9 @@ export async function getMonthData(month?: string): Promise<import("../lib/types
     ) {
       const date = format(d, "yyyy-MM-dd");
       const record = records.get(date) ?? null;
-      const activeMin = Math.round((usage as Map<string, { activeMin: number }>).get(date)?.activeMin ?? 0);
+      const rawActive = Math.round((usage as Map<string, { activeMin: number }>).get(date)?.activeMin ?? 0);
+      const unattendedMin = Math.min(rawActive, unattended.get(date) ?? 0);
+      const activeMin = rawActive - unattendedMin;
       const zepList = (zepByDay as Map<string, { from: string; to: string }[]>).get(date) ?? [];
       const zepMin = zepList.reduce(
         (s, a) => s + Math.max(0, endMinutes(a.to) - timeToMin(a.from.slice(0, 5))),
@@ -196,6 +224,7 @@ export async function getMonthData(month?: string): Promise<import("../lib/types
         weekday: (d.getDay() + 6) % 7,
         status,
         activeMinutes: activeMin,
+        unattendedMinutes: unattendedMin,
         zepMinutes: zepMin,
         suggestedMinutes: suggestionMinutes(record ?? undefined),
         hasContext: !!record?.context,
@@ -258,12 +287,22 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     listThumbStrip(date, 1), // one per minute — thumbnails load lazily via /shot
     getDayCalendar(date),
   ]);
+  const unattended = await findUnattended(
+    date,
+    calendar.status === "fulfilled" ? meetingIntervals(calendar.value.events) : []
+  ).catch(() => []);
+  const inUnattended = (start: number, end: number) =>
+    unattended.reduce(
+      (s, u) => s + Math.max(0, Math.min(end, timeToMin(u.to)) - Math.max(start, timeToMin(u.from))),
+      0
+    );
 
   let timeline: TimelineBucket[] = [];
   let gaps: { from: string; to: string; minutes: number }[] = [];
   let firstActive: string | null = null;
   let lastActive: string | null = null;
   let activeMinutes = 0;
+  let unattendedMinutes = 0;
   let activeSpans: { from: string; to: string }[] = [];
 
   if (dumpResult.status === "fulfilled") {
@@ -289,7 +328,19 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     activeMinutes = Math.round(
       t.buckets.reduce((s, b) => s + b.activeSec, 0) / 60
     );
-    activeSpans = spansOf(timeline);
+    // Active time inside an unattended stretch doesn't count (per bucket, the
+    // active minutes can't exceed the bucket's overlap with the stretch).
+    for (const b of timeline) {
+      const s = timeToMin(b.start);
+      unattendedMinutes += Math.min(b.activeMin, inUnattended(s, s + b.minutes));
+    }
+    activeMinutes = Math.max(0, activeMinutes - unattendedMinutes);
+    activeSpans = spansOf(
+      timeline.filter((b) => {
+        const s = timeToMin(b.start);
+        return inUnattended(s, s + b.minutes) < b.minutes;
+      })
+    );
   }
 
   const zepEntries =
@@ -305,6 +356,8 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     lastActive,
     activeSpans,
     activeMinutes,
+    unattended,
+    unattendedMinutes,
     zepEntries,
     screenshots: screenshots.status === "fulfilled" ? screenshots.value : [],
     calendar:

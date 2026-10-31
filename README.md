@@ -74,8 +74,25 @@ Env knobs (`.env`): `TIMESHEET_LLM` (`api`|`cli` to force a backend),
 fast mode — needs a real API key or usage credits/extra usage on the
 subscription, bills at premium rates; falls back to standard speed when
 refused), `TIMESHEET_CONCURRENCY`
-(parallel analyses, default 3), `TIMESHEET_RANGE_START`,
+(parallel analyses, default 3), `TIMESHEET_UNATTENDED_MIN` (see below,
+default 60), `TIMESHEET_RANGE_START`,
 `MANICTIME_MCP_PATH`, `MANICTIME_SCREENSHOTS_PATH`.
+
+### Unattended time (machine left on)
+
+When the machine doesn't lock (keep-awake tools, agents writing into a window,
+a remote session), ManicTime keeps reporting "active". The app uses the
+screenshot file names instead: ManicTime marks a screenshot taken because the
+window changed with flag `1`, and the once-a-minute timer shot with `0`. A run
+of timer-only shots of `TIMESHEET_UNATTENDED_MIN` minutes or more (default 60)
+counts as **unattended**:
+
+- it is subtracted from "Active" on the dashboard and the day view, and drawn
+  hatched on the timeline;
+- the analyzer never books it — it becomes an "away" segment — unless the day
+  has context (the context box overrides it, e.g. "webinar 20:00-22:00");
+- Outlook meetings are cut out of it (a long call in one window is work). The
+  dashboard doesn't load the calendar, so its numbers may undercount such days.
 
 ### Outlook calendar (optional)
 

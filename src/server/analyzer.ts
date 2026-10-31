@@ -22,9 +22,10 @@ import { loadDay, updateDay, emptyRecord } from "./store.js";
 import { CLASSIFICATION_RULES, EDIT_RULES } from "./rules.js";
 import { loadRecurringMemory } from "./recurring-memory.js";
 import { getDayCalendar } from "./calendar.js";
+import { findUnattended, meetingIntervals, unattendedThreshold } from "./unattended.js";
 import { runAnalysis, runEditOps, type Effort, type ModelTier, DEFAULT_TIER } from "./llm.js";
 import type { CalendarEvent, ChatRef } from "../lib/types.js";
-import { timeToMin, minToTime, snap15 } from "../lib/utils.js";
+import { timeToMin, minToTime, snap15, fmtTime } from "../lib/utils.js";
 import type {
   DayRecord,
   SuggestedEntry,
@@ -265,6 +266,14 @@ export async function analyzeDay(
 
     const zepEntries = await toEntryViews(date, zepByDay.get(date) ?? []);
 
+    // Machine left on with nobody at it (no window switches for a long time).
+    // Without day context these are never booked; with context the user's
+    // words win (e.g. "watched the webinar 20:00-22:00").
+    const unattended = (
+      await findUnattended(date, meetingIntervals(calendar.events))
+    ).map((u) => ({ ...u, to: u.to === "24:00" ? "23:59" : u.to }));
+    const enforceUnattended = !prior.context?.trim();
+
     const ocrText =
       ocr
         .filter((s) => s.text.length > 0)
@@ -291,6 +300,11 @@ export async function analyzeDay(
         ? `\n## Locked entries (already confirmed by the user — do NOT re-emit or overlap these, classify only the remaining time)\n${fmtLocked(locked)}`
         : "",
       `\n## Already tracked in ZEP (do NOT overlap these)\n${fmtZepEntries(zepEntries)}`,
+      unattended.length
+        ? `\n## Unattended stretches (machine on, nobody at it)\n${unattended
+            .map((u) => `- ${u.from}-${fmtTime(u.to)}`)
+            .join("\n")}\nNo window was switched for ${unattendedThreshold()}+ minutes here; any screen changes come from programs running by themselves (agents, builds, video) or a remote session. ManicTime may still call this time "active" — it is NOT work. Do not book it; emit one "away" non-work segment per stretch with note "unattended — no interaction". Only the user context above can override this.`
+        : "",
       calendar.events.length
         ? `\n## Outlook calendar for this day\n${fmtCalendar(calendar.events)}\nThe user often attends meetings AWAY from the computer, so ManicTime shows nothing for them. A work meeting here that falls in an inactive gap is real work: book it as an entry (classify from the subject/organizer/location, note = the meeting subject) instead of an "away" segment. Where the computer WAS active during a meeting, still use the subject to classify that time. Ignore private/"free" appointments unless activity confirms them; context from the user above overrides the calendar.`
         : "",
@@ -311,6 +325,7 @@ export async function analyzeDay(
     const blocked = [
       ...zepEntries.map((e) => ({ from: e.from, to: e.to })),
       ...locked.map((e) => ({ from: e.from, to: e.to })),
+      ...(enforceUnattended ? unattended : []),
     ];
 
     const suggestions = sanitizeEntries(
@@ -319,7 +334,22 @@ export async function analyzeDay(
       validKeys,
       validProjects
     );
-    const nonWork = sanitizeNonWork(result.nonWork);
+    let nonWork = sanitizeNonWork(result.nonWork);
+    if (enforceUnattended && unattended.length) {
+      const inside = (s: { from: string; to: string }) =>
+        unattended.some(
+          (u) => timeToMin(u.from) <= timeToMin(s.from) && entryEndMin(s.to) <= entryEndMin(u.to)
+        );
+      nonWork = [
+        ...nonWork.filter((s) => !inside(s)),
+        ...unattended.map((u) => ({
+          from: u.from,
+          to: u.to,
+          kind: "away" as const,
+          note: "unattended — no interaction",
+        })),
+      ].sort((a, b) => timeToMin(a.from) - timeToMin(b.from));
+    }
 
     return await updateDay(date, (r) => {
       r.status = "analyzed";
