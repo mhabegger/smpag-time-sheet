@@ -17,13 +17,13 @@ export interface ScreenshotSample {
 }
 
 /**
- * Sample screenshots evenly across the active part of the day and OCR them.
- * Returns one sample per `intervalMinutes` (default 30).
+ * Pick one screenshot per `intervalMinutes` window across the active part of
+ * the day (the middle one in each window). No OCR.
  */
-export async function verifyDayScreenshots(
+export async function sampleDayScreenshots(
   date: Date,
   intervalMinutes = 30
-): Promise<ScreenshotSample[]> {
+): Promise<{ time: string; path: string }[]> {
   const dayStart = startOfDay(date);
   const dayEnd = endOfDay(date);
 
@@ -53,6 +53,18 @@ export async function verifyDayScreenshots(
     cursor = windowEnd;
   }
 
+  return samplePaths;
+}
+
+/**
+ * Sample screenshots evenly across the active part of the day and OCR them.
+ * Returns one sample per `intervalMinutes` (default 30).
+ */
+export async function verifyDayScreenshots(
+  date: Date,
+  intervalMinutes = 30
+): Promise<ScreenshotSample[]> {
+  const samplePaths = await sampleDayScreenshots(date, intervalMinutes);
   if (samplePaths.length === 0) return [];
 
   // Batch OCR all sampled screenshots

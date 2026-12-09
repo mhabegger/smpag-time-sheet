@@ -79,12 +79,15 @@ export class ZepProjectStore {
     const tasks: Record<number, ZepTask[]> = {};
     const activities: Record<number, ZepActivity[]> = {};
 
-    for (const project of bookable) {
-      tasks[project.id] = await this.client.getProjectTasks(project.id);
-      activities[project.id] = await this.client.getProjectActivities(
-        project.id
-      );
-    }
+    // All projects at once — ZepClient caps the requests in flight.
+    await Promise.all(
+      bookable.map(async (project) => {
+        [tasks[project.id], activities[project.id]] = await Promise.all([
+          this.client.getProjectTasks(project.id),
+          this.client.getProjectActivities(project.id),
+        ]);
+      })
+    );
 
     this.cache = {
       timestamp: new Date().toISOString(),

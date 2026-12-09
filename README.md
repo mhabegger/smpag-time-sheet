@@ -35,7 +35,8 @@ pnpm start        # http://localhost:3344
 Press `?` in the app. Dashboard: arrows + `Enter` select/open days, `[` `]`
 prev/next **month**, `a` analyze, `Shift+A` analyze all missing this month,
 `x` ignore. Day view: `[` `]` prev/next day, `a` analyze, `c` context box,
-`/` ask-to-change box, `n` new entry, `s` submit dialog, `x` ignore. Single-
+`/` ask-to-change box, `e` new entry, `j`/`k` move the row cursor, `Space`
+approve the row, `n` approve next, `s` submit dialog, `x` ignore. Single-
 click a day opens it.
 
 ### Analyzer backend & speed
@@ -46,7 +47,12 @@ Pick a model tier per analysis (Fast / Balanced / Best selector, top-right):
 |------|-------|----------------------|
 | **Fast** | Haiku 4.5 | a few seconds |
 | **Balanced** | Sonnet 5 | ~10–20 s |
-| **Best** (default) | Opus 5.5 | ~20–40 s |
+| **Best** (default) | Opus 5.5 | ~15–60 s (busy days take longest) |
+
+Most of the time is output: thinking plus the entry list. Batch catch-up
+("Analyze next 5" / "All missing") therefore runs at **low effort** (no thinking),
+which takes a busy Opus day from ~60 s to ~20 s. A single day keeps the normal
+effort.
 
 All tiers use the official `@anthropic-ai/sdk` with the OAuth token Claude
 Code already stores in `~/.claude/.credentials.json` — **no API key needed**,
@@ -58,14 +64,35 @@ call. Order of precedence: real `ANTHROPIC_API_KEY` → subscription OAuth →
 Claude CLI (also used as a fallback if an SDK call fails).
 
 Speed-ups: the rules + the month's project list form a prompt-cached system
-prefix shared by every day of that month, and the queue analyzes up to 3 days
-in parallel.
+prefix shared by every day of that month, the queue analyzes up to 3 days
+in parallel, screenshot OCR is cached per day, the ManicTime dump is shared
+with an open day view, and ZEP project/task lists are fetched in parallel.
 
 Env knobs (`.env`): `TIMESHEET_LLM` (`api`|`cli` to force a backend),
-`TIMESHEET_EFFORT` (`low`…`max`, default `medium`), `TIMESHEET_CONCURRENCY`
-(parallel analyses, default 3), `TIMESHEET_RANGE_START`,
+`TIMESHEET_EFFORT` (`low`…`max`, default `medium`), `TIMESHEET_BATCH_EFFORT`
+(effort for multi-day batches, default `low`), `TIMESHEET_SPEED=fast` (opt-in
+fast mode — needs a real API key or usage credits/extra usage on the
+subscription, bills at premium rates; falls back to standard speed when
+refused), `TIMESHEET_CONCURRENCY`
+(parallel analyses, default 3), `TIMESHEET_UNATTENDED_MIN` (see below,
+default 60), `TIMESHEET_RANGE_START`,
 `MANICTIME_MCP_PATH`, `MANICTIME_SCREENSHOTS_PATH`.
 
+### Unattended time (machine left on)
+
+When the machine doesn't lock (keep-awake tools, agents writing into a window,
+a remote session), ManicTime keeps reporting "active". The app uses the
+screenshot file names instead: ManicTime marks a screenshot taken because the
+window changed with flag `1`, and the once-a-minute timer shot with `0`. A run
+of timer-only shots of `TIMESHEET_UNATTENDED_MIN` minutes or more (default 60)
+counts as **unattended**:
+
+- it is subtracted from "Active" on the dashboard and the day view, and drawn
+  hatched on the timeline;
+- the analyzer never books it — it becomes an "away" segment — unless the day
+  has context (the context box overrides it, e.g. "webinar 20:00-22:00");
+- Outlook meetings are cut out of it (a long call in one window is work). The
+  dashboard doesn't load the calendar, so its numbers may undercount such days.
 
 ### Outlook calendar (optional)
 
@@ -98,6 +125,8 @@ ID* → *App registrations* → *New registration*):
   without pressing **Add to recurring rules**.
 - `.cache/msal-token-cache.json` — Outlook/Graph sign-in (delete to sign out).
 - `.cache/zep-projects-YYYY-MM.json` — ZEP project/task list per month (24h TTL).
+- `.cache/ocr/YYYY-MM-DD.json` — screenshot OCR text per day; deleted once the
+  day is fully submitted to ZEP.
 - ManicTime is queried through the local MCP server
   (`C:\Program Files\ManicTime\ManicTimeMcp.exe`), spawned on demand.
 

@@ -1,12 +1,12 @@
 import * as React from "react";
-import { AtSign, Check, Plus, Send, Split, Trash2, ArrowDownToLine, Lock } from "lucide-react";
+import { AlertTriangle, AtSign, Check, Plus, Send, Split, Trash2, ArrowDownToLine, Lock } from "lucide-react";
 import { Combobox } from "@/components/combobox";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TimeField } from "@/components/time-field";
 import { EntryThumbs, shotsInRange, type ShotRange } from "@/components/screenshots";
 import { cn, timeToMin, minToTime, snap15, fmtDuration, endMinOf, fmtTime, END_OF_DAY } from "@/lib/utils";
-import { projectColor } from "@/lib/status";
+import { CONFIDENT, LOW_CONFIDENCE, projectColor } from "@/lib/status";
 import type {
   NonWorkSegment,
   ProjectTaskOption,
@@ -295,8 +295,57 @@ export function EntryTable({
   );
   const approvedCount = entries.filter((e) => e.approved).length;
 
+  const isValidEntry = (e: SuggestedEntry) =>
+    projects.includes(e.project) && validPairs.has(`${e.project} ${e.subtask ?? e.task}`);
+  // Unapproved rows the analyzer was unsure about, or that can't be submitted as-is.
+  const needsAttention = (e: SuggestedEntry) =>
+    !e.approved && (e.confidence < LOW_CONFIDENCE || !isValidEntry(e) || overlapping.has(e.id));
+  const attentionCount = entries.filter(needsAttention).length;
+  const confident = entries.filter(
+    (e) => !e.approved && e.confidence >= CONFIDENT && isValidEntry(e) && !overlapping.has(e.id)
+  );
+  const approveConfident = () => {
+    const ids = new Set(confident.map((e) => e.id));
+    onChange(entries.map((e) => (ids.has(e.id) ? { ...e, approved: true } : e)));
+  };
+
+  const [attentionOnly, setAttentionOnly] = React.useState(false);
+  // Nothing left to look at → drop back to the full table.
+  const filtering = attentionOnly && attentionCount > 0;
+
   return (
     <div>
+      {entries.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={confident.length === 0}
+            onClick={approveConfident}
+            title={`Approve every unapproved row with confidence ≥ ${CONFIDENT}% and a valid project/task`}
+          >
+            <Check size={13} className="text-ok" /> Approve confident ({confident.length})
+          </Button>
+          <button
+            onClick={() => setAttentionOnly((v) => !v)}
+            disabled={attentionCount === 0 && !attentionOnly}
+            title={`Show only unapproved rows below ${LOW_CONFIDENCE}% confidence, with an unknown project/task or overlapping another entry`}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 cursor-pointer disabled:cursor-default disabled:opacity-50",
+              filtering
+                ? "border-warn/60 bg-warn/15 text-warn"
+                : "border-border text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <AlertTriangle size={13} className={cn(attentionCount > 0 && "text-warn")} />
+            {attentionCount === 0 ? "Nothing needs attention" : `Needs attention (${attentionCount})`}
+            {filtering && <span className="opacity-70">· showing only these</span>}
+          </button>
+          <span className="ml-auto text-muted-foreground/70">
+            <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>Space</kbd> approve · <kbd>n</kbd> approve next
+          </span>
+        </div>
+      )}
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground/70">
@@ -313,7 +362,7 @@ export function EntryTable({
             <th className="w-52 pb-1.5">Project</th>
             <th className="w-40 pb-1.5">Task</th>
             <th className="pb-1.5">Note</th>
-            <th className="w-[8.5rem] pb-1.5">Screens</th>
+            <th className="w-[9.5rem] pb-1.5">Screens</th>
             <th className="w-12 pb-1.5 text-center">Bill</th>
             <th className="w-11 pb-1.5 text-center">Conf</th>
             <th className="w-[4.5rem] pb-1.5"></th>
@@ -328,7 +377,7 @@ export function EntryTable({
               const gap = cursor >= 0 && startM > cursor ? startM - cursor : 0;
               const rows: React.ReactNode[] = [];
 
-              if (gap >= 15) {
+              if (gap >= 15 && !filtering) {
                 const gFrom = minToTime(gapFromMin);
                 const gTo = it.from;
                 const gKey = `${gFrom}-${gTo}`;
@@ -376,11 +425,14 @@ export function EntryTable({
               cursor = Math.max(cursor, endMinOf(it.to));
 
               if (it.kind === "zep") {
+                if (filtering) return rows;
                 rows.push(<ZepRow key={`zep-${it.zep.id}`} z={it.zep} screenshots={screenshots} thumbs={thumbs} onOpenShot={onOpenShot} />);
                 return rows;
               }
 
               const e = it.entry;
+              if (filtering && !needsAttention(e)) return rows;
+              const lowConf = !e.approved && e.confidence < LOW_CONFIDENCE;
               const projectValid = projects.includes(e.project);
               const taskValid = validPairs.has(`${e.project} ${e.subtask ?? e.task}`);
               const taskOptions = options
@@ -400,9 +452,12 @@ export function EntryTable({
                   onClick={() => onSelect(e.id)}
                   className={cn(
                     "align-top transition-colors [&>td]:border-b [&>td]:border-border/60 [&>td]:py-2",
+                    lowConf && "bg-warn/[0.08] [&>td:first-child]:shadow-[inset_3px_0_0_var(--warn)]",
                     e.approved && "bg-ok/10",
                     refedEntryIds.has(e.id) && "bg-primary/10",
-                    selectedId === e.id && !e.approved && !refedEntryIds.has(e.id) && "bg-accent/40"
+                    selectedId === e.id && !e.approved && !refedEntryIds.has(e.id) && "bg-accent/40",
+                    // keyboard cursor (j/k) — visible on approved rows too
+                    selectedId === e.id && "outline outline-1 -outline-offset-1 outline-ring/70"
                   )}
                 >
                   <td className="pl-1">
@@ -513,11 +568,17 @@ export function EntryTable({
                   </td>
                   <td className="pr-2">
                     <NoteCell value={e.note} onChange={(note) => update(e.id, { note })} />
-                    {e.reasoning && (
-                      <div className="pt-0.5 text-[11px] italic text-muted-foreground/70" title={e.reasoning}>
-                        {e.reasoning.length > 140 ? e.reasoning.slice(0, 140) + "…" : e.reasoning}
-                      </div>
-                    )}
+                    {e.reasoning &&
+                      (lowConf ? (
+                        <div className="mt-1 flex gap-1 rounded bg-warn/10 px-1.5 py-1 text-xs leading-snug text-warn/90">
+                          <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                          <span>{e.reasoning}</span>
+                        </div>
+                      ) : (
+                        <div className="pt-0.5 text-[11px] italic text-muted-foreground/70" title={e.reasoning}>
+                          {e.reasoning.length > 140 ? e.reasoning.slice(0, 140) + "…" : e.reasoning}
+                        </div>
+                      ))}
                   </td>
                   <td className="pr-2">
                     <EntryThumbs shots={entryShots} thumbs={thumbs} onOpen={(s) => onOpenShot(s, { from: e.from, to: e.to })} />

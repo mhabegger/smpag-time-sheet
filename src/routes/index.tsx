@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { HelpDialog } from "@/components/help-dialog";
 import { TierSelector, useModelTier } from "@/components/tier-selector";
 import { useProjectRefresh } from "@/components/use-project-refresh";
+import { useQueueWatch, queueKey } from "@/components/use-queue-watch";
 import type { DayOverview } from "@/lib/types";
 
 export const Route = createFileRoute("/")({
@@ -77,11 +78,8 @@ function Dashboard() {
   }, [data.month]);
 
   const queueActive = data.queue.running.length > 0 || data.queue.pending.length > 0;
-  React.useEffect(() => {
-    if (!queueActive) return;
-    const t = setInterval(() => router.invalidate(), 2500);
-    return () => clearInterval(t);
-  }, [queueActive, router]);
+  // Reload the month only when a queued day starts/finishes, not every tick.
+  useQueueWatch(queueActive, queueKey(data.queue), queueKey, () => router.invalidate());
 
   const missing = data.days.filter(
     (d) => d.status === "missing" || d.status === "error"
@@ -382,7 +380,11 @@ function DayCell({
         onOpen();
       }}
       onMouseEnter={onSelect}
-      title={`${day.date} — ${meta.label}\nActive ${fmtDuration(day.activeMinutes)} · ZEP ${fmtDuration(day.zepMinutes)}`}
+      title={`${day.date} — ${meta.label}\nActive ${fmtDuration(day.activeMinutes)} · ZEP ${fmtDuration(day.zepMinutes)}${
+        day.unattendedMinutes > 0
+          ? `\nUnattended ${fmtDuration(day.unattendedMinutes)} (machine left on) not counted`
+          : ""
+      }`}
       className={cn(
         "group flex h-24 cursor-pointer select-none flex-col rounded-md p-2 text-left transition-all",
         meta.cellClass,

@@ -11,33 +11,33 @@
     "test:zep": "tsx src/zep/test-connection.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.127.0",
-    "@azure/msal-node": "^6.0.1",
-    "@modelcontextprotocol/sdk": "^1.30.0",
-    "@tanstack/react-router": "^1.170.38",
-    "@tanstack/react-start": "^1.168.57",
+    "@anthropic-ai/sdk": "^1.3.0",
+    "@azure/msal-node": "^7.1.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-start": "^1.169.4",
     "axios": "^1.20.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
-    "dotenv": "^18.0.2",
-    "lucide-react": "^1.47.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
+    "dotenv": "^18.0.9",
+    "lucide-react": "^1.61.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.0",
     "yaml": "^2.9.1",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^22.20.4",
+    "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "puppeteer-core": "^25.11.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "puppeteer-core": "^25.16.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.0"
+    "vite": "^8.3.5"
   }
 }

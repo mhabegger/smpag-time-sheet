@@ -117,7 +117,10 @@ export interface DayOverview {
   date: string;
   weekday: number; // 0=Mon .. 6=Sun
   status: DayStatus;
+  /** ManicTime active time minus unattended stretches. */
   activeMinutes: number;
+  /** Excluded from activeMinutes: machine on, nobody at it. */
+  unattendedMinutes: number;
   zepMinutes: number;
   suggestedMinutes: number;
   hasContext: boolean;
@@ -164,7 +167,14 @@ export interface DayDetail {
   gaps: { from: string; to: string; minutes: number }[];
   firstActive: string | null;
   lastActive: string | null;
+  /** Active stretches of the day (pauses under an hour merged); "to" may be "24:00". */
+  activeSpans: { from: string; to: string }[];
+  /** Active minutes with nobody at the machine excluded. */
   activeMinutes: number;
+  /** Stretches with no window switches (machine left on); "to" may be "24:00". */
+  unattended: { from: string; to: string; minutes: number }[];
+  /** ManicTime-active minutes inside `unattended` (not part of activeMinutes). */
+  unattendedMinutes: number;
   zepEntries: ZepEntryView[];
   screenshots: ScreenshotThumb[];
   calendar: DayCalendar;

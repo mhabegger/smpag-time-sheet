@@ -1,2 +1,16 @@
 allowBuilds:
   esbuild: true
+
+# Install native binaries (esbuild, rolldown, lightningcss, Tailwind oxide,
+# TypeScript native) for Windows/macOS/Linux on both x64 and ARM64. Without
+# this, a Windows ARM64 PC misses its native packages and the type check fails.
+supportedArchitectures:
+  os:
+    - current
+    - win32
+    - darwin
+    - linux
+  cpu:
+    - current
+    - x64
+    - arm64

@@ -67,3 +67,10 @@ export function projectColor(project: string): string {
   const hue = (60 + (h % 170)) % 360; // 60..230, skipping red & deep blue
   return `oklch(0.68 0.15 ${hue})`;
 }
+
+/** Below this confidence a suggestion needs a closer look (and carries reasoning). */
+export const LOW_CONFIDENCE = 70;
+/** "Approve confident" approves unapproved, valid rows at or above this. */
+export const CONFIDENT = 80;
+/** A day total above this many minutes gets a warning before submitting. */
+export const LONG_DAY_MIN = 12 * 60;

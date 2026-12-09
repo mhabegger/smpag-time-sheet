@@ -8,13 +8,14 @@
 
 import { analyzeDay } from "./analyzer.js";
 import { updateDay } from "./store.js";
-import { DEFAULT_TIER, type ModelTier } from "./llm.js";
+import { DEFAULT_TIER, batchEffort, type Effort, type ModelTier } from "./llm.js";
 import type { QueueStatus } from "../lib/types.js";
 
 interface QueueState {
   running: string[];
   pending: string[];
   tiers: Record<string, ModelTier>; // date -> tier to analyze with
+  efforts: Record<string, Effort>; // date -> effort override (batch catch-up)
   recentErrors: { date: string; error: string }[];
   workers: number;
 }
@@ -24,12 +25,14 @@ const state: QueueState = (g.__tsQueueState ??= {
   running: [],
   pending: [],
   tiers: {},
+  efforts: {},
   recentErrors: [],
   workers: 0,
 });
 // Older HMR-surviving state stored a single `running` date (or null).
 if (!Array.isArray(state.running)) state.running = [];
 state.workers ??= 0;
+state.efforts ??= {};
 
 function concurrency(): number {
   const n = Number(process.env.TIMESHEET_CONCURRENCY);
@@ -53,8 +56,12 @@ export async function enqueueDays(
   dates: string[],
   tier: ModelTier = DEFAULT_TIER
 ): Promise<QueueStatus> {
+  // Several days at once = catch-up → lower effort; a single day keeps the default.
+  const effort = dates.length > 1 ? batchEffort() : undefined;
   for (const date of dates) {
     state.tiers[date] = tier; // remember the chosen tier for this date
+    if (effort) state.efforts[date] = effort;
+    else delete state.efforts[date];
     if (isQueued(date)) continue;
     state.pending.push(date);
     await updateDay(date, (r) => {
@@ -75,10 +82,12 @@ async function work(): Promise<void> {
     while (state.pending.length > 0) {
       const date = state.pending.shift()!;
       const tier = state.tiers[date] ?? DEFAULT_TIER;
+      const effort = state.efforts[date];
       delete state.tiers[date];
+      delete state.efforts[date];
       state.running.push(date);
       try {
-        const rec = await analyzeDay(date, tier);
+        const rec = await analyzeDay(date, tier, effort);
         if (rec.status === "error") {
           state.recentErrors.unshift({ date, error: rec.error ?? "unknown error" });
         }

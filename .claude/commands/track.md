@@ -40,7 +40,7 @@ If the project/task is ambiguous or shorthand, resolve it using the project list
 Use `mcp__manictime-client__get_combined_activities` with:
 - fromTime: "YYYY-MM-DDTHH:MM:00" (rounded start)
 - toTime: "YYYY-MM-DDTHH:MM:00" (rounded end)
-- fields: [{"name": "activityName"}, {"name": "groupName"}, {"name": "groupKey", "summaryType": "Application"}, {"name": "groupName", "summaryType": "WebSite"}]
+- fields: [{"name": "activity/name"}, {"name": "group/summaryType"}, {"name": "group/name"}, {"name": "group/key"}] (current `<table>/<column>` schema — the old flat names like `activityName` return an empty dump)
 - maxRowCount: 1000
 
 Also fetch `mcp__manictime-client__get_group_summary` for "Application" summary in the same window.

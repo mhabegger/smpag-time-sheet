@@ -33,8 +33,9 @@ Use `mcp__manictime-client__get_combined_activities` with:
 - fromTime: "YYYY-MM-DDT00:00:00" (start of day)
 - toTime: "YYYY-MM-DD+1T00:00:00" (end of day / start of next day)
 - Do NOT use overlapping date ranges — each day is exactly 00:00 to 24:00
-- fields: [{"name": "activityName"}, {"name": "summaryType"}, {"name": "groupName"}, {"name": "groupKey"}]
-  - **Always request `summaryType`** — it makes the dump self-describing (Application / WebSite / Document / ComputerUsage) so it parses deterministically. Without it, apps/sites/docs/states are ambiguous and parsing has to be guessed.
+- fields: [{"name": "activity/name"}, {"name": "group/summaryType"}, {"name": "group/name"}, {"name": "group/key"}]
+  - These are the `<table>/<column>` names of the current ManicTime MCP schema. The old flat names (`activityName`, `groupName`, `groupKey`, `summaryType`) now return an **empty** dump.
+  - **Always request `group/summaryType`** — it makes the dump self-describing (Application / WebSite / Document / ComputerUsage) so it parses deterministically. Without it, apps/sites/docs/states are ambiguous and parsing has to be guessed.
 - Do NOT use the ComputerUsage active filter — it returns empty results. The parser keeps only "Active" blocks for you.
 - Set maxRowCount to 10000
 

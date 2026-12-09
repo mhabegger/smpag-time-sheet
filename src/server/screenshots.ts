@@ -7,7 +7,8 @@ import { readdir, readFile } from "fs/promises";
 import { resolve, normalize, relative, isAbsolute } from "path";
 import { parseISO } from "date-fns";
 import { getEnv } from "../config/env.js";
-import { verifyDayScreenshots } from "../manictime/screenshot-verify.js";
+import { sampleDayScreenshots } from "../manictime/screenshot-verify.js";
+import { getOcrTexts } from "./ocr-cache.js";
 import type { OcrSample, ScreenshotThumb } from "../lib/types.js";
 
 /**
@@ -100,15 +101,15 @@ export async function screenshotResponse(path: string | null): Promise<Response>
   }
 }
 
-/** OCR one screenshot every `intervalMinutes` across the day. */
+/** OCR one screenshot every `intervalMinutes` across the day (cached per day). */
 export async function getOcrSamples(
   date: string,
   intervalMinutes = 30
 ): Promise<OcrSample[]> {
   try {
-    const d = parseISO(date);
-    const samples = await verifyDayScreenshots(d, intervalMinutes);
-    return samples.map((s) => ({ time: s.time, path: s.path, text: s.ocrText }));
+    const samples = await sampleDayScreenshots(parseISO(date), intervalMinutes);
+    const texts = await getOcrTexts(date, samples.map((s) => s.path));
+    return samples.map((s) => ({ time: s.time, path: s.path, text: texts.get(s.path) ?? "" }));
   } catch {
     return []; // screenshots are supplementary, never fail the pipeline
   }

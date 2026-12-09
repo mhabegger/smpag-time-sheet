@@ -42,12 +42,16 @@ export function shotsInRange(
   });
 }
 
-/** A compact row of clickable thumbnails for one entry's time range. */
+/**
+ * A single non-wrapping strip of clickable thumbnails for one entry's time
+ * range, so rows stay one line tall. Extra shots collapse into a "+N" chip
+ * that opens the viewer (which browses all of the row's shots).
+ */
 export function EntryThumbs({
   shots,
   thumbs,
   onOpen,
-  max = 5,
+  max = 3,
 }: {
   shots: ScreenshotThumb[];
   thumbs: Map<string, string>;
@@ -62,7 +66,7 @@ export function EntryThumbs({
       ? shots
       : Array.from({ length: max }, (_, i) => shots[Math.round((i * (shots.length - 1)) / (max - 1))]);
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex items-center gap-1">
       {shown.map((s) => {
         const url = thumbs.get(s.thumbPath);
         return (
@@ -73,7 +77,7 @@ export function EntryThumbs({
               onOpen(s);
             }}
             title={`Screenshot ${s.time}`}
-            className="group relative cursor-pointer"
+            className="group relative shrink-0 cursor-pointer"
           >
             {url ? (
               <img
@@ -81,10 +85,10 @@ export function EntryThumbs({
                 alt={s.time}
                 loading="lazy"
                 decoding="async"
-                className="h-10 w-16 rounded border border-border object-cover transition-transform group-hover:scale-110 group-hover:ring-1 group-hover:ring-ring"
+                className="h-7 w-10 rounded border border-border object-cover transition-transform group-hover:scale-125 group-hover:ring-1 group-hover:ring-ring"
               />
             ) : (
-              <div className="flex h-10 w-16 items-center justify-center rounded border border-border bg-secondary/40">
+              <div className="flex h-7 w-10 items-center justify-center rounded border border-border bg-secondary/40">
                 <Loader2 size={11} className="animate-spin opacity-40" />
               </div>
             )}
@@ -92,9 +96,16 @@ export function EntryThumbs({
         );
       })}
       {shots.length > max && (
-        <span className="self-center text-[10px] text-muted-foreground">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen(shots[0]);
+          }}
+          title={`All ${shots.length} screenshots of this entry`}
+          className="shrink-0 cursor-pointer rounded px-0.5 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+        >
           +{shots.length - max}
-        </span>
+        </button>
       )}
     </div>
   );
