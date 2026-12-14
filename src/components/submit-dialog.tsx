@@ -19,6 +19,7 @@ interface SubmitDialogProps {
   detail: DayDetail;
   nonWork: NonWorkSegment[];
   gapCount: number;
+  partialCount: number;
   onEdit: (id: string) => void;
   beforeSubmit: () => Promise<void>;
   onNext?: () => void;
@@ -44,7 +45,7 @@ export function SubmitDialog({
   date,
   entries,
   options,
-  detail, nonWork, gapCount, onEdit, beforeSubmit, onNext,
+  detail, nonWork, gapCount, partialCount, onEdit, beforeSubmit, onNext,
   onSubmitted,
   onPickTask,
 }: SubmitDialogProps) {
@@ -125,6 +126,7 @@ export function SubmitDialog({
   const warnings = [
     detail.unavailable.length > 0 && `${detail.unavailable.join(" and ")} unavailable. Coverage is incomplete.`,
     gapCount > 0 && `Check uncovered activity before moving on (${gapCount}). Close to inspect.`,
+    partialCount > 0 && `Check partly covered quarters manually (${partialCount}).`,
     lowConf.length > 0 &&
       `${lowConf.length} selected ${lowConf.length === 1 ? "entry has" : "entries have"} confidence below ${LOW_CONFIDENCE}% (${lowConf
         .map((e) => `${e.from}–${fmtTime(e.to)}`)
@@ -384,6 +386,7 @@ export function SubmitDialog({
               ))}
             </div>
           )}
+          {partialCount > 0 && <p className="text-sm text-warn">Partly covered quarters ({partialCount}) still need a manual check.</p>}
           <div className="flex justify-end">
             {result.remaining > 0 || gapCount > 0 ? (
               <Button onClick={onClose}>Continue review · {result.remaining} drafts · {gapCount} gaps</Button>

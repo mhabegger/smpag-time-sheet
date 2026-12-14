@@ -9,12 +9,12 @@ export function firstOpenDraft(rows: ReturnType<typeof reviewRows>) {
 }
 
 export function approveAndAdvance<T extends { id: string; approved?: boolean }>(
-  entries: T[], visibleIds: string[], selectedId: string | null
+  entries: T[], visibleIds: string[], selectedId: string | null, blocked = false
 ) {
   const index = selectedId === null ? -1 : visibleIds.indexOf(selectedId);
   const nextId = visibleIds[index + 1] ?? visibleIds[index] ?? null;
   // Establish a visible selection before the first approval.
-  if (index < 0 || !entries.some(e => e.id === selectedId && !e.approved))
+  if (blocked || index < 0 || !entries.some(e => e.id === selectedId && !e.approved))
     return { entries, nextId };
   return {
     entries: entries.map(e => e.id === selectedId ? { ...e, approved: true } : e),

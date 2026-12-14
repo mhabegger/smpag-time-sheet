@@ -18,6 +18,7 @@ import type {
 
 export interface EntryTableProps {
   cautions: Map<string, string | null>;
+  blockedIds: Set<string>;
   phone?: PhoneDay;
   entries: SuggestedEntry[];
   zepEntries: ZepEntryView[];
@@ -429,6 +430,7 @@ export function EntryTable(props: EntryTableProps) {
                       <input
                         type="checkbox"
                         checked={!!e.approved}
+                        disabled={!e.approved && props.blockedIds.has(e.id)}
                         onChange={(ev) => {
                           ev.stopPropagation();
                           update(e.id, { approved: ev.target.checked }, { noAutoLock: true });

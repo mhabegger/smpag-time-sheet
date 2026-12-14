@@ -10,6 +10,7 @@ test("N approves only the highlighted draft and advances in visible order", () =
     assert.deepEqual(approveAndAdvance(entries, visible, selected), { entries, nextId: "a" });
   }
   const first = approveAndAdvance(entries, visible, "a");
+  assert.deepEqual(approveAndAdvance(entries, visible, "a", true), { entries, nextId: "c" });
   assert.equal(first.nextId, "c");
   assert.deepEqual(first.entries.map(e => e.approved), [true, false, false]);
   assert.deepEqual(approveAndAdvance(first.entries, visible, "a"), first);
@@ -58,6 +59,14 @@ const entry: SuggestedEntry = {
   id: "a", from: "08:00", to: "08:15", project: "A", task: "T", note: "Work", confidence: 95,
 };
 const option: ProjectTaskOption = { projectName: "A", taskName: "T", taskPath: "A / T", billable: false };
+test("only unchanged time ranges keep approval after ZEP reconciliation", async () => {
+  const { uncoveredParts } = await import("../src/server/service");
+  const draft = { ...entry, approved: true, to: "09:00" };
+  const booking = { id: 1, from: "08:15", to: "08:30", project: "B", task: "U", billable: false, note: null };
+  assert.deepEqual(uncoveredParts(draft, []), [draft]);
+  assert.deepEqual(uncoveredParts(draft, [booking]).map(e => [e.from, e.to, e.approved]),
+    [["08:00", "08:15", false], ["08:30", "09:00", false]]);
+});
 const detail: Pick<DayDetail, "timeline" | "unattended" | "zepEntries" | "unavailable"> = {
   unattended: [], zepEntries: [], unavailable: [],
   timeline: ["07:30", "07:45", "08:00", "08:15", "08:30", "23:45"].map(start =>

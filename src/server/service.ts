@@ -78,6 +78,7 @@ function resolveStatus(opts: {
   if (record?.submitResult && record.suggestions.length === 0) return "submitted";
 
   if (record && record.suggestions.length > 0) return "analyzed";
+  if (record?.status === "submitted" && zepMin > 0) return "submitted";
   if (zepMin > 0 && activeMin - zepMin < 15) return "submitted";
   // Analyzed with nothing left to book (all private/away, or every row
   // removed) → the day is settled, never "suggestions ready".
@@ -121,6 +122,7 @@ export function uncoveredParts(s: SuggestedEntry, zep: ZepEntryView[]): Suggeste
     parts.push({
       ...s,
       id: whole ? s.id : `${s.id}-${from}`,
+      approved: whole ? s.approved : false,
       from: minToTime(from),
       to: to === 24 * 60 ? "23:59" : minToTime(to),
     });

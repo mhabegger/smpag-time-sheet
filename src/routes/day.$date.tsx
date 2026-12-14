@@ -157,6 +157,7 @@ function DayView() {
       ?.scrollIntoView({ block: "nearest" }));
   }, [position, analyzing, rows]);
   const cautions = new Map(rows.map(r => [r.entry.id, r.caution]));
+  const blockedIds = new Set(rows.filter(r => r.blocked).map(r => r.entry.id));
   const focusEntry = (id: string) => {
     setSubmitOpen(false);
     setSelectedId(id);
@@ -394,7 +395,7 @@ function DayView() {
     document.querySelectorAll<HTMLElement>("[data-entry-id]"), el => el.dataset.entryId!
   );
   const approveCurrent = () => {
-    const result = approveAndAdvance(entries, visibleIds(), selectedId);
+    const result = approveAndAdvance(entries, visibleIds(), selectedId, selectedId !== null && blockedIds.has(selectedId));
     if (result.entries !== entries) changeEntries(result.entries);
     const { nextId } = result;
     setSelectedId(nextId);
@@ -421,6 +422,7 @@ function DayView() {
   };
   const toggleSelectedApproval = () => {
     if (!selectedId) return;
+    if (blockedIds.has(selectedId) && !entries.find(e => e.id === selectedId)?.approved) return;
     changeEntries(
       entries.map((x) => (x.id === selectedId ? { ...x, approved: !x.approved } : x))
     );
@@ -896,6 +898,7 @@ function DayView() {
         ) : (
           <EntryTable
             cautions={cautions}
+            blockedIds={blockedIds}
             phone={phone ? {detail, gaps, busy:chatBusy || analyzing || starting, viewingShot:!!openShot,
               saveError, retry:retrySave, showTools, next:nextDay, editFromReview} : undefined}
             onSubmit={chatBusy || analyzing || starting ? undefined : () => setSubmitOpen(true)}
@@ -925,7 +928,8 @@ function DayView() {
         key={date}
         detail={detail}
         nonWork={nonWork}
-        gapCount={gaps.length}
+        gapCount={gaps.filter(g => !g.partial).length}
+        partialCount={gaps.filter(g => g.partial).length}
         onEdit={id => { setEditFromReview(id); focusEntry(id); }}
         beforeSubmit={flushEdits}
         onNext={nextDay}
