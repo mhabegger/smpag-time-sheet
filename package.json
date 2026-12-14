@@ -6,8 +6,10 @@
   "scripts": {
     "start": "vite dev",
     "dev": "vite dev",
+    "phone": "node scripts/phone.mjs",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test scripts/review.test.ts",
     "test:zep": "tsx src/zep/test-connection.ts"
   },
   "dependencies": {

@@ -10,7 +10,7 @@ import { fileURLToPath } from "url";
 
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const OCR_SCRIPT = resolve(__dirname, "ocr.ps1");
+const OCR_SCRIPT = resolve(__dirname, "../../src/manictime/ocr.ps1");
 
 export interface OcrResult {
   path: string;

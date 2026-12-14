@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { TimeField } from "@/components/time-field";
 import { EntryThumbs, shotsInRange, type ShotRange } from "@/components/screenshots";
 import { cn, timeToMin, minToTime, snap15, fmtDuration, endMinOf, fmtTime, END_OF_DAY } from "@/lib/utils";
-import { CONFIDENT, LOW_CONFIDENCE, projectColor } from "@/lib/status";
+import { LOW_CONFIDENCE, projectColor } from "@/lib/status";
+import { PhoneEntries, type PhoneDay } from "./phone-entries";
 import type {
   NonWorkSegment,
   ProjectTaskOption,
@@ -15,7 +16,9 @@ import type {
   ZepEntryView,
 } from "@/lib/types";
 
-interface EntryTableProps {
+export interface EntryTableProps {
+  cautions: Map<string, string | null>;
+  phone?: PhoneDay;
   entries: SuggestedEntry[];
   zepEntries: ZepEntryView[];
   nonWork: NonWorkSegment[];
@@ -73,24 +76,12 @@ function NoteCell({
   );
 }
 
-export function EntryTable({
-  entries,
-  zepEntries,
-  nonWork,
-  options,
-  screenshots,
-  thumbs,
-  onOpenShot,
-  selectedId,
-  onSelect,
-  onChange,
-  onNonWorkChange,
-  refedEntryIds,
-  refedGaps,
-  onToggleEntryRef,
-  onToggleGapRef,
-  onSubmit,
-}: EntryTableProps) {
+export function EntryTable(props: EntryTableProps) {
+  const {
+    entries, zepEntries, nonWork, options, screenshots, thumbs, onOpenShot,
+    selectedId, onSelect, onChange, onNonWorkChange, refedEntryIds, refedGaps,
+    onToggleEntryRef, onToggleGapRef, onSubmit,
+  } = props;
   // Which row's task picker to auto-open (after its project is chosen).
   const [openTask, setOpenTask] = React.useState<{ id: string; token: number } | null>(null);
 
@@ -137,7 +128,7 @@ export function EntryTable({
         e.id === id
           ? opts?.noAutoLock
             ? { ...e, ...patch }
-            : { ...e, ...patch, locked: true }
+            : { ...e, ...patch, locked: true, approved: false }
           : e
       )
     );
@@ -153,7 +144,7 @@ export function EntryTable({
     const b = endMinOf(e.to);
     const mid = snap15((a + b) / 2, "nearest");
     if (mid <= a || mid >= b) return; // 15-min row can't be split
-    const first: SuggestedEntry = { ...e, to: minToTime(mid), locked: true };
+    const first: SuggestedEntry = { ...e, to: minToTime(mid), locked: true, approved: false };
     const second: SuggestedEntry = {
       ...e,
       id: `new${Date.now().toString(36)}${addCounter++}`,
@@ -205,6 +196,7 @@ export function EntryTable({
       to: next.to,
       note: cur.note === next.note ? cur.note : `${cur.note}; ${next.note}`,
       confidence: Math.min(cur.confidence, next.confidence),
+      approved: false,
       locked: true,
     };
     onChange(
@@ -220,7 +212,7 @@ export function EntryTable({
     const entry: SuggestedEntry = {
       id: `new${Date.now().toString(36)}${addCounter++}`,
       from: minToTime(fromMin),
-      to: minToTime(Math.min(fromMin + 60, 24 * 60 - 15)),
+      to: fromMin + 60 >= 1440 ? END_OF_DAY : minToTime(fromMin + 60),
       project: "",
       task: "",
       note: "",
@@ -286,8 +278,6 @@ export function EntryTable({
     );
   }, [entries, zepEntries]);
 
-  const allApproved = entries.length > 0 && entries.every((e) => e.approved);
-  const toggleAll = () => onChange(entries.map((e) => ({ ...e, approved: !allApproved })));
 
   const total = entries.reduce(
     (s, e) => s + Math.max(0, endMinOf(e.to) - timeToMin(e.from)),
@@ -295,70 +285,42 @@ export function EntryTable({
   );
   const approvedCount = entries.filter((e) => e.approved).length;
 
-  const isValidEntry = (e: SuggestedEntry) =>
-    projects.includes(e.project) && validPairs.has(`${e.project} ${e.subtask ?? e.task}`);
-  // Unapproved rows the analyzer was unsure about, or that can't be submitted as-is.
-  const needsAttention = (e: SuggestedEntry) =>
-    !e.approved && (e.confidence < LOW_CONFIDENCE || !isValidEntry(e) || overlapping.has(e.id));
-  const attentionCount = entries.filter(needsAttention).length;
-  const confident = entries.filter(
-    (e) => !e.approved && e.confidence >= CONFIDENT && isValidEntry(e) && !overlapping.has(e.id)
-  );
-  const approveConfident = () => {
-    const ids = new Set(confident.map((e) => e.id));
-    onChange(entries.map((e) => (ids.has(e.id) ? { ...e, approved: true } : e)));
+  const [filter, setFilter] = React.useState<"all" | "open" | "check" | "billable">("all");
+  const filters = {
+    all: { label: "All drafts", matches: (_: SuggestedEntry) => true },
+    open: { label: "Open", matches: (e: SuggestedEntry) => !e.approved },
+    check: { label: "Check", matches: (e: SuggestedEntry) => !!props.cautions.get(e.id) },
+    billable: { label: "Billable", matches: (e: SuggestedEntry) => effectiveBillable(e) },
   };
+  const filtering = filter !== "all" && entries.some(filters[filter].matches);
 
-  const [attentionOnly, setAttentionOnly] = React.useState(false);
-  // Nothing left to look at → drop back to the full table.
-  const filtering = attentionOnly && attentionCount > 0;
+  if (props.phone) return (
+    <PhoneEntries {...props} phone={props.phone} add={addEntry} create={createInGap}
+      split={splitEntry} merge={mergeDown} remove={remove} update={update} />
+  );
 
   return (
     <div>
       {entries.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={confident.length === 0}
-            onClick={approveConfident}
-            title={`Approve every unapproved row with confidence ≥ ${CONFIDENT}% and a valid project/task`}
-          >
-            <Check size={13} className="text-ok" /> Approve confident ({confident.length})
-          </Button>
-          <button
-            onClick={() => setAttentionOnly((v) => !v)}
-            disabled={attentionCount === 0 && !attentionOnly}
-            title={`Show only unapproved rows below ${LOW_CONFIDENCE}% confidence, with an unknown project/task or overlapping another entry`}
-            className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 cursor-pointer disabled:cursor-default disabled:opacity-50",
-              filtering
-                ? "border-warn/60 bg-warn/15 text-warn"
-                : "border-border text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <AlertTriangle size={13} className={cn(attentionCount > 0 && "text-warn")} />
-            {attentionCount === 0 ? "Nothing needs attention" : `Needs attention (${attentionCount})`}
-            {filtering && <span className="opacity-70">· showing only these</span>}
-          </button>
-          <span className="ml-auto text-muted-foreground/70">
-            <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>Space</kbd> approve · <kbd>n</kbd> approve next
+        <div className="desktop-tabs mb-2 text-xs">
+          {(Object.keys(filters) as (keyof typeof filters)[]).map(key => {
+            const count = entries.filter(filters[key].matches).length;
+            return <button key={key} aria-pressed={(filtering ? filter : "all") === key}
+              disabled={!count} onClick={() => { setFilter(key); onSelect(null); }}>
+              {filters[key].label} <span className={key === "check" && count ? "text-warn" : ""}>{count}</span>
+            </button>;
+          })}
+          <span className="ml-auto text-muted-foreground/70 max-sm:hidden">
+            <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>Space</kbd> toggle approval · <kbd>n</kbd> approve current &amp; advance
           </span>
         </div>
       )}
-      <table className="w-full border-separate border-spacing-0 text-sm">
+      <div className="max-[1130px]:overflow-x-auto">
+      <table className="entry-table w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground/70">
-            <th className="w-12 pb-1.5">
-              <input
-                type="checkbox"
-                checked={allApproved}
-                onChange={toggleAll}
-                title="Approve all entries"
-                className="size-4 cursor-pointer accent-[var(--ok)]"
-              />
-            </th>
-            <th className="w-[7.5rem] pb-1.5">Time</th>
+            <th className="w-14 pb-1.5" title="Approval protects this entry from AI edits">OK</th>
+            <th className="w-[11rem] pb-1.5">Time</th>
             <th className="w-52 pb-1.5">Project</th>
             <th className="w-40 pb-1.5">Task</th>
             <th className="pb-1.5">Note</th>
@@ -383,7 +345,7 @@ export function EntryTable({
                 const gKey = `${gFrom}-${gTo}`;
                 const gRefed = refedGaps.has(gKey);
                 rows.push(
-                  <tr key={`gap-${gKey}`}>
+                  <tr key={`gap-${gKey}`} className="interval-row">
                     <td
                       colSpan={COLS}
                       className="border-y border-warn/40 bg-warn/15 py-0.5 pl-1"
@@ -431,7 +393,7 @@ export function EntryTable({
               }
 
               const e = it.entry;
-              if (filtering && !needsAttention(e)) return rows;
+              if (filtering && !filters[filter].matches(e) && e.id !== selectedId) return rows;
               const lowConf = !e.approved && e.confidence < LOW_CONFIDENCE;
               const projectValid = projects.includes(e.project);
               const taskValid = validPairs.has(`${e.project} ${e.subtask ?? e.task}`);
@@ -444,11 +406,13 @@ export function EntryTable({
                 }));
               const entryShots = shotsInRange(screenshots, e.from, e.to);
               const isOverlap = overlapping.has(e.id);
+              const billingLocked = options.find(o => o.projectName === e.project)?.billableChangeable === false;
 
               rows.push(
                 <tr
                   key={e.id}
                   data-entry-id={e.id}
+                  data-current={selectedId === e.id}
                   onClick={() => onSelect(e.id)}
                   className={cn(
                     "align-top transition-colors [&>td]:border-b [&>td]:border-border/60 [&>td]:py-2",
@@ -468,10 +432,10 @@ export function EntryTable({
                         onChange={(ev) => {
                           ev.stopPropagation();
                           update(e.id, { approved: ev.target.checked }, { noAutoLock: true });
-                          onSelect(e.id); // so "n" (approve next) continues from this row
+                          onSelect(e.id);
                         }}
                         onClick={(ev) => ev.stopPropagation()}
-                        title="Approve / verify this row (green). Approved rows are locked from AI edits unless referenced, and survive re-analysis. Press n to approve the next row."
+                        title="Approved rows are locked from AI edits unless referenced, and survive re-analysis. Press N to approve the highlighted row and move down."
                         className="size-4 cursor-pointer accent-[var(--ok)]"
                       />
                       <button
@@ -523,7 +487,7 @@ export function EntryTable({
                       </div>
                     </div>
                   </td>
-                  <td className="pr-2">
+                  <td data-project-picker className="pr-2">
                     <Combobox
                       value={e.project}
                       invalid={!projectValid}
@@ -533,7 +497,7 @@ export function EntryTable({
                         hint: projectDesc.get(p),
                       }))}
                       onChange={(project) => {
-                        update(e.id, { project, task: "", subtask: undefined });
+                        update(e.id, { project, task: "", subtask: undefined, billable: undefined });
                         // auto-open the task picker for this row
                         setOpenTask({ id: e.id, token: Date.now() });
                       }}
@@ -568,6 +532,7 @@ export function EntryTable({
                   </td>
                   <td className="pr-2">
                     <NoteCell value={e.note} onChange={(note) => update(e.id, { note })} />
+                    {props.cautions.get(e.id) && <div className="mt-1 text-xs font-medium text-warn">{props.cautions.get(e.id)}</div>}
                     {e.reasoning &&
                       (lowConf ? (
                         <div className="mt-1 flex gap-1 rounded bg-warn/10 px-1.5 py-1 text-xs leading-snug text-warn/90">
@@ -586,14 +551,16 @@ export function EntryTable({
                   <td className="text-center">
                     <input
                       type="checkbox"
+                      aria-label="Billable"
                       checked={effectiveBillable(e)}
+                      disabled={billingLocked && effectiveBillable(e) === projectBillable.get(e.project)}
                       onChange={(ev) => {
                         ev.stopPropagation();
                         update(e.id, { billable: ev.target.checked });
                       }}
                       onClick={(ev) => ev.stopPropagation()}
                       title={
-                        e.billable === undefined
+                        billingLocked ? "ZEP locks billing to the project default" : e.billable === undefined
                           ? "Follows the project default — tick/untick to override"
                           : "Explicit override"
                       }
@@ -647,12 +614,13 @@ export function EntryTable({
           })()}
         </tbody>
       </table>
+      </div>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <Button variant="outline" size="sm" onClick={addEntry} data-add-entry>
           <Plus size={13} /> Add entry <kbd className="ml-1">e</kbd>
         </Button>
-        <div className="flex items-center gap-4 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Check size={13} className="text-ok" />
             {approvedCount}/{entries.length} approved
@@ -667,9 +635,9 @@ export function EntryTable({
               className="bg-ok text-background hover:bg-ok/85"
               disabled={entries.length === 0}
               onClick={onSubmit}
-              title="Review & submit (s)"
+              title="Open the final ZEP confirmation (S)"
             >
-              <Send size={13} /> Submit…
+              <Send size={13} /> Submit to ZEP…
             </Button>
           )}
         </div>

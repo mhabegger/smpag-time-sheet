@@ -140,27 +140,6 @@ export class AmbiguousTaskError extends Error {
   }
 }
 
-/** Normalized similarity (1 = identical) used to pick the closest parent match. */
-export function nameSimilarity(a: string, b: string): number {
-  const s = a.toLowerCase().trim();
-  const t = b.toLowerCase().trim();
-  if (!s || !t) return 0;
-  if (s === t) return 1;
-  if (s.includes(t) || t.includes(s)) return 0.85;
-  // Levenshtein distance, normalized by the longer string.
-  const d: number[] = Array.from({ length: t.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= s.length; i++) {
-    let prev = d[0];
-    d[0] = i;
-    for (let j = 1; j <= t.length; j++) {
-      const cur = d[j];
-      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (s[i - 1] === t[j - 1] ? 0 : 1));
-      prev = cur;
-    }
-  }
-  return 1 - d[t.length] / Math.max(s.length, t.length);
-}
-
 /**
  * Resolve one entry's project/task names to IDs using a loaded project store.
  * Throws Error with a helpful message when the project or task cannot be
@@ -187,26 +166,11 @@ export function resolveEntry(
 
   // When a subtask is given, the task field names the parent — use it to
   // disambiguate duplicate leaf names across different parents.
-  if (e.subtask && candidates.length > 1) {
-    const narrowed = candidates.filter((t) => parentOf(t)?.name === e.task);
-    if (narrowed.length > 0) {
-      candidates = narrowed;
-    } else {
-      // No exact parent match — pick the closest parent name, but only when
-      // it's clearly the best fit; otherwise stay ambiguous and ask.
-      const scored = candidates
-        .map((t) => ({ t, score: nameSimilarity(parentOf(t)?.name ?? "", e.task) }))
-        .sort((a, b) => b.score - a.score);
-      if (
-        scored[0].score >= 0.6 &&
-        (scored.length === 1 || scored[0].score - scored[1].score >= 0.2)
-      ) {
-        candidates = [scored[0].t];
-        warnings.push(
-          `${e.project}: no parent named "${e.task}" — booked "${targetName}" under closest match "${parentOf(scored[0].t)?.name ?? "(top level)"}"`
-        );
-      }
-    }
+  if (e.subtask) {
+    const exact = candidates.filter((t) => parentOf(t)?.name === e.task);
+    if (exact.length) candidates = exact;
+    else if (candidates.length === 1)
+      throw new Error(`Task "${targetName}" does not belong to "${e.task}". Pick the task again.`);
   }
 
   if (candidates.length > 1) {

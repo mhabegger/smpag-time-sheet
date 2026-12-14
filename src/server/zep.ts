@@ -6,7 +6,7 @@
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 import { ZepClient } from "../zep/client.js";
-import { ZepProjectStore, isBillable } from "../zep/projects.js";
+import { ZepProjectStore, isBillable, isBillableUserChangeable } from "../zep/projects.js";
 import { AttendanceManager } from "../zep/attendances.js";
 import {
   AmbiguousTaskError,
@@ -192,9 +192,8 @@ export async function getProjectOptions(
         taskPath: parent
           ? `${project.name} / ${parent.name} / ${task.name}`
           : `${project.name} / ${task.name}`,
-        billable:
-          project.default_billability?.name?.toLowerCase().startsWith("fakturierbar") ??
-          false,
+        billable: isBillable(project),
+        billableChangeable: isBillableUserChangeable(project),
         taskDescription: task.description ?? undefined,
       });
     }
@@ -292,6 +291,8 @@ export async function submitEntries(
   const resolved: (CreateAttendanceInput | null)[] = entries.map((e, index) => {
     try {
       const r = resolveEntry(store, e);
+      if (e.billable !== undefined && r.input.billable !== e.billable)
+        throw new Error("Billing is locked. Use the project default or choose another project.");
       warnings.push(...r.warnings);
       return r.input;
     } catch (err) {

@@ -178,6 +178,7 @@ export interface DayDetail {
   zepEntries: ZepEntryView[];
   screenshots: ScreenshotThumb[];
   calendar: DayCalendar;
+  unavailable: string[];
   isToday: boolean;
 }
 
@@ -206,6 +207,7 @@ export interface ProjectTaskOption {
   projectDescription?: string; // e.g. "CHM | ... CH Media" — searchable/displayable
   taskName: string;
   taskPath: string; // "Project / parent / leaf"
+  billableChangeable?: boolean;
   billable: boolean;
   taskDescription?: string;
   parentName?: string; // parent task name when the leaf sits under one

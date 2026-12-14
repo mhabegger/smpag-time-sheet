@@ -30,13 +30,56 @@ pnpm start        # http://localhost:3344
 - Edits in the table are **pinned** (survive re-analysis). Today can be
   analyzed mid-day and re-analyzed as the day continues (auto-refresh toggle).
 
+### Catch up on a month
+
+Choose **Start review** to open the desktop editor with Activity & calendar visible.
+The editor highlights the first unapproved draft. Check the customer, task and
+billing, edit inline, then press **N** to approve that draft and move down.
+Approving a draft does not send it to ZEP.
+
+Choose **Submit to ZEP…** or press **S** to open the final confirmation.
+Expand a note to compare it with activity.
+Select routine non-billable rows by project. Check billable rows individually.
+Only previously approved rows start selected. **Edit** takes you to the row.
+Press **s** to return. Review changed rows again before submitting.
+
+Check active gaps for missed work, including before and after existing entries.
+**+ Draft** creates a blank entry for free quarters. Partly covered quarters
+need manual review. Activity alone does not establish billable time.
+After submission, continue reviewing remaining drafts or advance to the next day.
+
+### Phone access over Tailscale
+
+On the phone, tap **To do** to filter the month. Open a day and tap **Check**
+for billable or uncertain drafts. Tap a row to inspect activity and **Edit**
+to make changes. The circle approves a routine draft. **Gaps** shows missed
+activity separately from breaks. **Review** opens the final ZEP selection.
+The sliders at the top open analysis settings, context and chat.
+The phone and desktop share the same day files.
+Use one editor at a time. Keep the host awake and connected.
+
+1. Run `pnpm build` and then `pnpm phone` on the Windows host.
+2. In another terminal, run
+   `tailscale serve --bg --https=3344 http://127.0.0.1:43344`.
+3. Connect the phone to Tailscale under the same account as the host.
+   Open the HTTPS URL from Serve in Safari.
+
+The [Serve proxy](https://tailscale.com/docs/features/tailscale-serve)
+supplies the identity header. The app checks the host account on startup
+and limits requests to that login. Keep the backend on loopback. Other
+processes on the Windows host are trusted. Do not proxy the Vite dev server.
+
+Serve persists across restarts. Run `pnpm phone` again after restarting
+Windows. To disable phone access, run `tailscale serve --https=3344 off`
+and stop the phone process. Stop it before rebuilding and restart afterward.
+
 ### Keyboard shortcuts
 
 Press `?` in the app. Dashboard: arrows + `Enter` select/open days, `[` `]`
 prev/next **month**, `a` analyze, `Shift+A` analyze all missing this month,
 `x` ignore. Day view: `[` `]` prev/next day, `a` analyze, `c` context box,
 `/` ask-to-change box, `e` new entry, `j`/`k` move the row cursor, `Space`
-approve the row, `n` approve next, `s` submit dialog, `x` ignore. Single-
+approve the row, `n` approve the current row and advance, `s` submit dialog, `x` ignore. Single-
 click a day opens it.
 
 ### Analyzer backend & speed

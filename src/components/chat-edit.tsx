@@ -23,6 +23,7 @@ export function ChatEdit({
   refs,
   tier,
   onRemoveRef,
+  onBusy,
   onResult,
 }: {
   date: string;
@@ -30,6 +31,7 @@ export function ChatEdit({
   nonWork: NonWorkSegment[];
   refs: ChatRef[];
   tier: ModelTier;
+  onBusy: (busy: boolean) => void;
   onRemoveRef: (ref: ChatRef) => void;
   onResult: (r: { entries: SuggestedEntry[]; nonWork: NonWorkSegment[] }) => void;
 }) {
@@ -59,6 +61,7 @@ export function ChatEdit({
   const send = async (text: string) => {
     const instruction = text.trim();
     if (!instruction || busy) return;
+    onBusy(true);
     setBusy(true);
     setError(null);
     setReply(null);
@@ -72,6 +75,7 @@ export function ChatEdit({
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      onBusy(false);
       setBusy(false);
     }
   };
