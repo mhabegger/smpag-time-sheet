@@ -344,7 +344,7 @@ export function SubmitDialog({
                   </>
                 ) : (
                   <>
-                    <Send size={13} /> Submit {selected.length} entries
+                    <Send size={13} /> Submit {selected.length} {selected.length === 1 ? "entry" : "entries"}
                     <kbd className="ml-1 rounded bg-black/20 px-1 text-[10px] font-normal opacity-80">
                       Ctrl+↵
                     </kbd>

@@ -71,7 +71,7 @@ You produce timesheet entries for the WHOLE active day.
 
 ## Time rules (hard, non-negotiable)
 - Every from/to MUST be on a 15-minute boundary: minutes in {00,15,30,45}. "23:59" is the only allowed exception (end-of-day sentinel).
-- Start times round DOWN, end times round UP (generous toward work time).
+- Round starts DOWN and ends UP only if the entire quarter is available. Private or unattended time and ZEP bookings take precedence. Leave mixed quarters unbooked and mention the work in the summary for manual review.
 - Minimum entry is 15 minutes. Merge adjacent windows with the same project/task into one entry.
 - Entries must NOT overlap each other and must NOT overlap existing ZEP entries (fill around them).
 - Cover the active day: any 15-min window with meaningful activity belongs to exactly one entry OR one non-work segment. Gaps > 20 min with no activity = "away" non-work segments.

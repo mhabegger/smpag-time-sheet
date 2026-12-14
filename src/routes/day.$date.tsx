@@ -63,6 +63,7 @@ import type {
 export const Route = createFileRoute("/day/$date")({
   validateSearch: (s: Record<string, unknown>): { review?: string } => ({
     review: typeof s.review === "string" && /^\d{4}-\d\d-\d\d(,\d{4}-\d\d-\d\d){0,30}$/.test(s.review)
+      && s.review.split(",").every(date => Number.isFinite(parseISO(date).getTime()))
       ? s.review : undefined,
   }),
   loader: async ({ params }) => {
@@ -89,7 +90,7 @@ function DayView() {
   const phone = React.useSyncExternalStore(subscribePhone,
     () => window.matchMedia("(max-width: 639px)").matches, () => false);
   const [toolsOpen, setToolsOpen] = React.useState(false);
-  const [panel, setPanel] = React.useState<"context" | "timeline" | "chat" | "gaps" | null>("timeline");
+  const [selectedPanel, setPanel] = React.useState<"context" | "timeline" | "chat" | "gaps" | null>("timeline");
   const showTools = () => {
     setToolsOpen(true);
     requestAnimationFrame(() => document.querySelector("[data-chat-edit]")?.scrollIntoView({block:"center"}));
@@ -463,6 +464,8 @@ function DayView() {
   const revealTools = toolsOpen || (!entries.length && !detail.zepEntries.length);
   const approved = entries.filter(e => e.approved).length;
   const hasChat = entries.length > 0 || !!record.analysis;
+  const panel = (selectedPanel === "gaps" && !gaps.length) || (selectedPanel === "chat" && !hasChat)
+    ? "timeline" : selectedPanel;
   const showContext = phone || panel === "context";
   const metrics = [
     ["Active", detail.unavailable.includes("Activity") ? "Unavailable" : fmtDuration(detail.activeMinutes)],

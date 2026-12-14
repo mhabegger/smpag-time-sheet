@@ -112,7 +112,7 @@ const endMin = (t: string) => (t === "23:59" ? 24 * 60 : timeToMin(t));
  * ZEP is the record: a covered part would be skipped as a conflict on submit,
  * so only uncovered parts of 15 minutes or more stay bookable.
  */
-export function uncoveredParts(s: SuggestedEntry, zep: ZepEntryView[]): SuggestedEntry[] {
+export function uncoveredParts(s: SuggestedEntry, zep: Pick<ZepEntryView, "from" | "to">[]): SuggestedEntry[] {
   const parts: SuggestedEntry[] = [];
   let at = timeToMin(s.from);
   const stop = endMin(s.to);
@@ -138,6 +138,18 @@ export function uncoveredParts(s: SuggestedEntry, zep: ZepEntryView[]): Suggeste
   }
   keep(at, stop);
   return parts;
+}
+
+// Compute the same coverage for calendar counts without modifying saved drafts.
+function dashboardRecord(record: DayRecord | undefined, bookings: { from: string; to: string }[]) {
+  if (!record?.suggestions.length || !bookings.length) return record ?? null;
+  const spans = bookings.map(b => ({
+    from: b.from.slice(0, 5),
+    to: endMinutes(b.to) === 1440 ? "23:59" : b.to.slice(0, 5),
+  }));
+  const suggestions = record.suggestions.flatMap(s => uncoveredParts(s, spans));
+  const status = !suggestions.length && record.status === "analyzed" ? "submitted" as const : record.status;
+  return { ...record, suggestions, status };
 }
 
 /**
@@ -204,11 +216,11 @@ export async function getDashboardData(
     d = addDays(d, 1)
   ) {
     const date = format(d, "yyyy-MM-dd");
-    const record = records.get(date) ?? null;
     const rawActive = Math.round(usage.get(date)?.activeMin ?? 0);
     const unattendedMin = Math.min(rawActive, unattended.get(date) ?? 0);
     const activeMin = rawActive - unattendedMin;
     const zepList = zepByDay.get(date) ?? [];
+    const record = dashboardRecord(records.get(date), zepList);
     const zepMin = zepList.reduce(
       (s, a) =>
         s + Math.max(0, endMinutes(a.to) - timeToMin(a.from.slice(0, 5))),
@@ -269,11 +281,11 @@ export async function getMonthData(month?: string): Promise<import("../lib/types
       d = addDays(d, 1)
     ) {
       const date = format(d, "yyyy-MM-dd");
-      const record = records.get(date) ?? null;
       const rawActive = Math.round((usage as Map<string, { activeMin: number }>).get(date)?.activeMin ?? 0);
       const unattendedMin = Math.min(rawActive, unattended.get(date) ?? 0);
       const activeMin = rawActive - unattendedMin;
       const zepList = (zepByDay as Map<string, { from: string; to: string }[]>).get(date) ?? [];
+      const record = dashboardRecord(records.get(date), zepList);
       const zepMin = zepList.reduce(
         (s, a) => s + Math.max(0, endMinutes(a.to) - timeToMin(a.from.slice(0, 5))),
         0
