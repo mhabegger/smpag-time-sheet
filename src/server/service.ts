@@ -76,9 +76,8 @@ function resolveStatus(opts: {
   // A submit only fully settles the day when no suggestions are left to review.
   if (record?.submitResult && record.suggestions.length === 0) return "submitted";
 
-  const covered = zepMin > 0 && zepMin >= activeMin * 0.6;
-  if (covered) return "submitted";
   if (record && record.suggestions.length > 0) return "analyzed";
+  if (zepMin > 0 && activeMin - zepMin < 15) return "submitted";
   // Analyzed with nothing left to book (all private/away, or every row
   // removed) → the day is settled, never "suggestions ready".
   if (record?.analysis && (record.status === "analyzed" || record.status === "empty"))
@@ -362,6 +361,10 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     screenshots: screenshots.status === "fulfilled" ? screenshots.value : [],
     calendar:
       calendar.status === "fulfilled" ? calendar.value : { status: "error", events: [] },
+    unavailable: [
+      ...(dumpResult.status === "rejected" ? ["Activity"] : []),
+      ...(zepByDay.status === "rejected" ? ["ZEP"] : []),
+    ],
     isToday: date === today,
   };
 }

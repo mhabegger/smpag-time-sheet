@@ -9,6 +9,8 @@ import { addDays, format, parseISO } from "date-fns";
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarDays,
+  SlidersHorizontal,
   BookmarkPlus,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +35,7 @@ import { useHotkeys } from "@/lib/hotkeys";
 import { findRecurringRuleCandidate } from "@/lib/recurring";
 import { fmtDuration, timeToMin, cn, endMinOf, fmtTime } from "@/lib/utils";
 import { STATUS_META } from "@/lib/status";
+import { enqueueDraftSave, flushDraftSaves, uncovered } from "@/lib/review";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/input";
@@ -58,6 +61,10 @@ import type {
 } from "@/lib/types";
 
 export const Route = createFileRoute("/day/$date")({
+  validateSearch: (s: Record<string, unknown>): { review?: string } => ({
+    review: typeof s.review === "string" && /^\d{4}-\d\d-\d\d(,\d{4}-\d\d-\d\d){0,30}$/.test(s.review)
+      ? s.review : undefined,
+  }),
   loader: async ({ params }) => {
     const [detail, options] = await Promise.all([
       fetchDay({ data: { date: params.date } }),
@@ -65,10 +72,26 @@ export const Route = createFileRoute("/day/$date")({
     ]);
     return { detail, options };
   },
-  component: DayView,
+  component: function DayRoute() {
+    const { date } = Route.useParams();
+    return <DayView key={date} />;
+  },
 });
 
+function subscribePhone(cb: () => void) {
+  const media = window.matchMedia("(max-width: 639px)");
+  media.addEventListener("change", cb);
+  return () => media.removeEventListener("change", cb);
+}
+
 function DayView() {
+  const phone = React.useSyncExternalStore(subscribePhone,
+    () => window.matchMedia("(max-width: 639px)").matches, () => false);
+  const [toolsOpen, setToolsOpen] = React.useState(false);
+  const showTools = () => {
+    setToolsOpen(true);
+    requestAnimationFrame(() => document.querySelector("[data-chat-edit]")?.scrollIntoView({block:"center"}));
+  };
   const { date } = Route.useParams();
   const { detail, options } = Route.useLoaderData();
   const router = useRouter();
@@ -102,7 +125,30 @@ function DayView() {
   }, [date]);
 
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const { review } = Route.useSearch();
+  const queue = review?.split(",") ?? [];
+  const position = queue.indexOf(date);
+  const next = position >= 0 ? queue[position + 1] : undefined;
+  const nextDay = next ? () => navigate({ to: "/day/$date", params: { date: next }, search: { review } }) : undefined;
+  const [chatBusy, setChatBusy] = React.useState(false);
   const [submitOpen, setSubmitOpen] = React.useState(false);
+  const [editFromReview, setEditFromReview] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    // A queued phone day starts in the compact review list. Desktop jumps to the dialog.
+    if (position >= 0 && entries.length && !analyzing && !window.matchMedia("(max-width: 639px)").matches)
+      setSubmitOpen(true);
+  }, [position]);
+  React.useEffect(() => {
+    if (next) void router.preloadRoute({ to: "/day/$date", params: { date: next }, search: { review } })
+      .catch(() => {}); // Navigation can retry a failed preload.
+  }, [next, review, router]);
+  const gaps = React.useMemo(() => uncovered(detail, entries, nonWork), [detail, entries, nonWork]);
+  const focusEntry = (id: string) => {
+    setSubmitOpen(false);
+    setSelectedId(id);
+    requestAnimationFrame(() => document.querySelector(`[data-entry-id="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: "center" }));
+  };
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [openShot, setOpenShot] = React.useState<ScreenshotThumb | null>(null);
 
@@ -116,7 +162,7 @@ function DayView() {
     const ro = new ResizeObserver(() => setStickyHeaderH(el.offsetHeight));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [phone, toolsOpen]);
   const [shotRange, setShotRange] = React.useState<ShotRange | null>(null);
   const [refs, setRefs] = React.useState<ChatRef[]>([]);
   const contextRef = React.useRef<HTMLTextAreaElement>(null);
@@ -159,23 +205,30 @@ function DayView() {
   const latestRef = React.useRef({ date, entries, nonWork });
   latestRef.current = { date, entries, nonWork };
   const [saveError, setSaveError] = React.useState<string | null>(null);
+  const saving = React.useRef(Promise.resolve());
   const trySave = React.useCallback(
     (d: string, e: SuggestedEntry[], nw: NonWorkSegment[]) =>
-      saveDayEntries({ data: { date: d, suggestions: e, nonWork: nw } })
-        .then(() => setSaveError(null))
-        .catch((err) => {
+      enqueueDraftSave(
+        saving,
+        async () => {
+          await saveDayEntries({ data: { date: d, suggestions: e, nonWork: nw } });
+          setSaveError(null);
+        },
+        (err) => {
           const msg = err instanceof Error ? err.message : String(err);
           console.error(`[autosave] failed for ${d}:`, err);
           // Re-mark dirty only while still on the same day — the flushes and
           // the retry button then resend the current edits.
           if (latestRef.current.date === d) dirtyRef.current = true;
           setSaveError(`Saving ${d} failed: ${msg}`);
-        }),
+        }
+      ),
     []
   );
   React.useEffect(() => {
     if (!dirtyRef.current) return;
     const t = setTimeout(() => {
+      if (!dirtyRef.current) return;
       dirtyRef.current = false;
       void trySave(date, entries, nonWork);
     }, 700);
@@ -203,6 +256,11 @@ function DayView() {
     void trySave(d, e, nw);
   };
 
+  const flushEdits = async () => {
+    await flushDraftSaves(saving, dirtyRef, retrySave);
+    if (latestRef.current.entries !== entries || latestRef.current.nonWork !== nonWork)
+      throw new Error("Draft changed. Review your selection before submitting.");
+  };
   const changeEntries = (next: SuggestedEntry[]) => {
     dirtyRef.current = true;
     setEntries(next);
@@ -366,13 +424,13 @@ function DayView() {
     c: () => contextRef.current?.focus(),
     "/": () =>
       (document.querySelector("[data-chat-edit] textarea") as HTMLTextAreaElement | null)?.focus(),
-    s: () => entries.length > 0 && setSubmitOpen(true),
+    s: () => entries.length > 0 && !chatBusy && !analyzing && !starting && setSubmitOpen(true),
     n: () => approveNext(),
     e: () => (document.querySelector("[data-add-entry]") as HTMLButtonElement | null)?.click(),
     x: () => void toggleIgnore(),
     g: () => navigate({ to: "/", search: { month: date.slice(0, 7) } }),
     "shift+?": () => setHelpOpen(true),
-  });
+  }, !phone);
 
   const meta = STATUS_META[record.status];
   const weekday = format(parseISO(date), "EEEE");
@@ -383,6 +441,7 @@ function DayView() {
 
   // Everything reviewed = there are entries and all of them are approved.
   const allReviewed = entries.length > 0 && entries.every((e) => e.approved);
+  const revealTools = toolsOpen || (!entries.length && !detail.zepEntries.length);
 
   return (
     <div
@@ -391,18 +450,39 @@ function DayView() {
         allReviewed && "bg-ok/[0.06]"
       )}
     >
+      {!phone && <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground sm:hidden">
+        <Loader2 className="animate-spin" size={18}/> Opening {format(parseISO(date),"EEE, d MMM")}…
+      </div>}
       <div
         className={cn(
-          "mx-auto max-w-[1700px] p-6",
+          "day-view mx-auto max-w-[1700px] p-6 max-sm:p-0 max-sm:pb-28",
+          !phone && "max-sm:hidden",
           allReviewed && "ring-1 ring-inset ring-ok/20"
         )}
       >
+      {phone && <>
+        <nav className="phone-nav">
+          <Link to="/" search={{ month: date.slice(0,7) }} aria-label="Monthly overview"><CalendarDays size={21}/></Link>
+          <button aria-label="Previous day" onClick={() => gotoDay(-1)} disabled={chatBusy}><ChevronLeft size={20}/></button>
+          <div><strong>{format(parseISO(date), "EEE, d MMM")}</strong>
+            <span>{position >= 0 ? `Day ${position+1} of ${queue.length}` : format(parseISO(date),"yyyy")}</span>
+          </div>
+          <button aria-label="Next day" onClick={() => gotoDay(1)} disabled={chatBusy || detail.isToday}><ChevronRight size={20}/></button>
+          <button aria-label="Day tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}><SlidersHorizontal size={20}/></button>
+        </nav>
+        {(record.error || analyzing || chatBusy || record.status === "ignored") &&
+          <p className="phone-warning">{record.error || (chatBusy ? "Applying chat changes…" : meta.label)}</p>}
+        {nextDay && <button className="phone-queue" disabled={chatBusy} onClick={nextDay}>
+          Next in review · {format(parseISO(next!), "EEE, d MMM")} <ChevronRight size={14}/>
+        </button>}
+      </>}
+      <div className={!phone ? "contents" : revealTools ? "phone-tools" : "hidden"}>
       {/* header + meta strip stay pinned to the top while scrolling */}
       <div
         ref={stickyHeaderRef}
-        className="sticky top-0 z-40 -mx-6 mb-4 border-b border-border/60 bg-background/95 px-6 pb-2 pt-3 backdrop-blur"
+        className="sticky top-0 z-40 -mx-6 mb-4 border-b border-border/60 bg-background/95 px-6 pb-2 pt-3 backdrop-blur max-sm:static max-sm:mx-0 max-sm:px-0 max-sm:pt-0 max-sm:backdrop-blur-none"
       >
-      <header className="mb-2 flex flex-wrap items-center gap-3">
+      <header className="mb-2 flex flex-wrap items-center gap-3 max-sm:justify-between max-sm:gap-1">
         <Link
           to="/"
           search={{ month: date.slice(0, 7) }}
@@ -414,8 +494,9 @@ function DayView() {
           <Button variant="ghost" size="icon" onClick={() => gotoDay(-1)} title="Previous day ([ or Ctrl+←)">
             <ChevronLeft size={16} />
           </Button>
-          <h1 className="min-w-56 text-center text-lg font-semibold tabular-nums">
-            {weekday}, {date}
+          <h1 className="min-w-56 text-center text-lg font-semibold tabular-nums max-sm:min-w-0 max-sm:text-base">
+            <span className="max-sm:hidden">{weekday}, {date}</span>
+            <span className="sm:hidden">{format(parseISO(date), "EEE, d MMM yyyy")}</span>
           </h1>
           <Button variant="ghost" size="icon" onClick={() => gotoDay(1)} title="Next day (] or Ctrl+→)">
             <ChevronRight size={16} />
@@ -447,7 +528,7 @@ function DayView() {
           </button>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 max-sm:mt-2 max-sm:w-full max-sm:flex-wrap">
           <TierSelector tier={tier} onChange={setTier} />
           {detail.isToday && (
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
@@ -489,12 +570,12 @@ function DayView() {
           </Button>
           <Button
             size="sm"
-            className="bg-ok text-background hover:bg-ok/85"
-            disabled={entries.length === 0}
+            className="bg-ok text-background hover:bg-ok/85 max-sm:hidden"
+            disabled={entries.length === 0 || chatBusy || analyzing || starting}
             onClick={() => setSubmitOpen(true)}
             title="Review & submit (s)"
           >
-            <Send size={13} /> Submit…
+            <Send size={13} /> Review & submit
           </Button>
         </div>
       </header>
@@ -547,6 +628,33 @@ function DayView() {
       </div>
       </div>
 
+      {!phone && position >= 0 && (
+        <div className="mb-3 flex items-center gap-3 text-sm">
+          Review day {position + 1} of {queue.length}
+          {nextDay && <Button size="sm" variant="outline" disabled={chatBusy} onClick={nextDay}>Next · {next} →</Button>}
+        </div>
+      )}
+      {detail.unavailable.length > 0 && (
+        <p className="mb-3 text-sm text-warn">{detail.unavailable.join(" and ")} unavailable. Coverage is incomplete.</p>
+      )}
+      {!phone && gaps.length > 0 && (
+        <section className="mb-4 rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm">
+          <strong className="text-warn">{gaps.length} active {gaps.length === 1 ? "gap" : "gaps"}</strong>
+          <span className="ml-2 text-muted-foreground">Check for missed work. Activity alone does not establish billable time.</span>
+          {gaps.map(g => (
+            <div key={g.from} className="mt-2 flex items-center gap-3">
+              <span className="tabular-nums">{g.from}–{fmtTime(g.to)}</span>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={g.evidence.join("\n")}>{g.evidence.join(" · ")}</span>
+              {g.partial ? <span className="text-xs text-warn">Partly covered · check times</span> :
+              <Button variant="outline" size="sm" disabled={analyzing || chatBusy} onClick={() => {
+                const id = crypto.randomUUID();
+                changeEntries([...entries, { id, from: g.from, to: g.to, project: "", task: "", note: "", confidence: 100, locked: true }]);
+                focusEntry(id);
+              }}>+ Draft</Button>}
+            </div>
+          ))}
+        </section>
+      )}
       {record.error && (
         <div className="mb-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm whitespace-pre-wrap">
           {record.error}
@@ -559,7 +667,7 @@ function DayView() {
         </p>
       )}
 
-      {allReviewed && (
+      {!phone && allReviewed && (
         <div className="mb-4 flex items-center gap-2 rounded-md border border-ok/40 bg-ok/10 p-3 text-sm">
           <Check size={16} className="text-ok" />
           <span className="font-medium text-ok">
@@ -680,10 +788,11 @@ function DayView() {
       {/* chat-to-edit */}
       {(entries.length > 0 || record.analysis) && (
         <section
-          className={cn("mb-5", refs.length > 0 && "sticky z-30")}
+          className={cn("mb-5", !phone && refs.length > 0 && "sticky z-30")}
           style={refs.length > 0 ? { top: stickyHeaderH + 8 } : undefined}
         >
           <ChatEdit
+            onBusy={setChatBusy}
             date={date}
             entries={entries}
             nonWork={nonWork}
@@ -710,17 +819,19 @@ function DayView() {
         </section>
       )}
 
+      {phone && entries.length > 0 && <button className="phone-main w-full" onClick={() => setToolsOpen(false)}>Back to entries</button>}
+      </div>
       {/* suggestions editor */}
       <section className="mb-5">
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground max-sm:hidden">
           Suggested entries{" "}
           {entries.length > 0 && (
-            <span className="opacity-60">
+            <span className="opacity-60 max-sm:hidden">
               — tick the left box to approve (green): it locks the row from AI edits and survives re-analysis. Rows already in ZEP are shown greyed with a lock.
             </span>
           )}
         </h2>
-        {entries.length === 0 && !analyzing && (
+        {!phone && entries.length === 0 && !analyzing && (
           <div className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
             No suggestions yet.{" "}
             <button className="text-primary underline cursor-pointer" onClick={analyze}>
@@ -736,7 +847,9 @@ function DayView() {
           </div>
         ) : (
           <EntryTable
-            onSubmit={() => setSubmitOpen(true)}
+            phone={phone ? {detail, gaps, busy:chatBusy || analyzing || starting, viewingShot:!!openShot,
+              saveError, retry:retrySave, showTools, next:nextDay, editFromReview} : undefined}
+            onSubmit={chatBusy || analyzing || starting ? undefined : () => setSubmitOpen(true)}
             entries={entries}
             zepEntries={detail.zepEntries}
             nonWork={nonWork}
@@ -748,7 +861,7 @@ function DayView() {
               setOpenShot(s);
             }}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            onSelect={id => { setEditFromReview(null); setSelectedId(id); }}
             onChange={changeEntries}
             onNonWorkChange={changeNonWork}
             refedEntryIds={refedEntryIds}
@@ -760,6 +873,13 @@ function DayView() {
       </section>
 
       <SubmitDialog
+        key={date}
+        detail={detail}
+        nonWork={nonWork}
+        gapCount={gaps.length}
+        onEdit={id => { setEditFromReview(id); focusEntry(id); }}
+        beforeSubmit={flushEdits}
+        onNext={nextDay}
         open={submitOpen}
         onClose={() => setSubmitOpen(false)}
         date={date}
@@ -769,7 +889,7 @@ function DayView() {
         onPickTask={(id, patch) =>
           changeEntries(
             entries.map((e) =>
-              e.id === id ? { ...e, ...patch, locked: true } : e
+              e.id === id ? { ...e, ...patch, locked: true, approved: false } : e
             )
           )
         }

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Loader2,
   Play,
+  SlidersHorizontal,
   RotateCw,
   Sparkles,
   X,
@@ -42,6 +43,8 @@ function Dashboard() {
   const [tier, setTier] = useModelTier();
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [showOptions, setShowOptions] = React.useState(false);
+  const [onlyOpen, setOnlyOpen] = React.useState(false);
   const { refreshing: projRefreshing, run: runProjectRefresh } = useProjectRefresh();
   const [selected, setSelected] = React.useState<string>(
     data.days[data.days.length - 1]?.date ?? data.monthStart
@@ -108,6 +111,7 @@ function Dashboard() {
   };
 
   const readyToReview = data.days.filter((d) => d.status === "analyzed").map((d) => d.date);
+  const openDays = data.days.filter(d => !["submitted", "ignored", "empty"].includes(d.status));
   const reanalyzePicked = async () => {
     const dates = data.days.map((d) => d.date).filter((d) => picked.has(d));
     await analyze(dates);
@@ -154,15 +158,16 @@ function Dashboard() {
   const padStart = data.days[0]?.weekday ?? 0;
 
   return (
-    <div className="mx-auto max-w-5xl p-6">
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
+    <div className="dashboard mx-auto max-w-5xl p-6 max-sm:p-4">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-4 max-sm:mb-1">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Timesheet catch-up</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
+          <h1 className="text-xl font-semibold tracking-tight max-sm:text-2xl">Timesheet<span className="max-sm:hidden"> catch-up</span></h1>
+          <p className="mt-0.5 text-sm text-muted-foreground max-sm:hidden">
             Analyzer: {data.llmBackend}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <button aria-label="Analysis settings" className="grid place-items-center text-primary sm:hidden" aria-expanded={showOptions} onClick={() => setShowOptions(!showOptions)}><SlidersHorizontal size={20}/></button>
+        <div className={cn("flex items-center gap-2 max-sm:w-full", !showOptions && "max-sm:hidden")}>
           <TierSelector tier={tier} onChange={setTier} />
           <Button
             variant="secondary"
@@ -178,8 +183,8 @@ function Dashboard() {
       </header>
 
       {/* month navigation */}
-      <div className="mb-4 flex items-center justify-between">
-        <div className="flex items-center gap-1">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 max-sm:mb-2 max-sm:[&>button]:w-full">
+        <div className="flex flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-between">
           <Button variant="ghost" size="icon" onClick={() => gotoMonth(-1)} title="Previous month ([)">
             <ChevronLeft size={18} />
           </Button>
@@ -206,6 +211,7 @@ function Dashboard() {
         <Button
           size="sm"
           disabled={busy || missing.length === 0}
+          className="max-sm:rounded-xl max-sm:bg-secondary max-sm:text-foreground max-sm:text-sm max-sm:disabled:hidden"
           onClick={() => analyze(missing.map((d) => d.date))}
           title={`Queue analysis for every un-booked day in ${monthLabel} using the ${tier} model`}
         >
@@ -214,7 +220,7 @@ function Dashboard() {
       </div>
 
       {/* per-month stats */}
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="month-stats mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Missing" value={String(data.stats.missing)} tone="bad" />
         <Stat label="Partially booked" value={String(data.stats.partial)} tone="warn" />
         <Stat label="Ready to review" value={String(data.stats.analyzed)} tone="warn" />
@@ -263,15 +269,23 @@ function Dashboard() {
             </Button>
           </>
         ) : (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-muted-foreground max-sm:hidden">
             Select days to re-analyze: tick a day's checkbox, Ctrl+click, Shift+click for a range, or Space.
           </span>
+        )}
+        {readyToReview.length > 0 && (
+          <Button size="sm" className="max-sm:w-full max-sm:rounded-xl max-sm:text-base max-sm:font-semibold" onClick={() => navigate({
+            to: "/day/$date", params: { date: readyToReview[0] },
+            search: { review: readyToReview.join(",") },
+          })}>
+            <Play size={13} /> Review {readyToReview.length} {readyToReview.length === 1 ? "day" : "days"}
+          </Button>
         )}
         {readyToReview.length > 0 && (
           <Button
             variant="secondary"
             size="sm"
-            className="ml-auto"
+            className={cn("ml-auto", !showOptions && "max-sm:hidden")}
             onClick={() => setPicked(new Set([...picked, ...readyToReview]))}
             title="Add every yellow “ready to review” day of this month to the selection"
           >
@@ -281,7 +295,12 @@ function Dashboard() {
       </div>
 
       {/* calendar */}
-      <div className="grid grid-cols-7 gap-1.5">
+      <div className="phone-tabs sm:hidden">
+        <button aria-pressed={!onlyOpen} onClick={() => setOnlyOpen(false)}>All days <span>{data.days.length}</span></button>
+        <button aria-pressed={onlyOpen} onClick={() => setOnlyOpen(true)}>To do <span>{openDays.length}</span></button>
+      </div>
+      {onlyOpen && !openDays.length && <p className="phone-hint sm:hidden">No days left to review.</p>}
+      <div className={cn("month-list grid grid-cols-7 gap-1.5 max-sm:grid-cols-1 max-sm:[&>div]:hidden", onlyOpen && "only-open", showOptions && "selecting")}>
         {WEEKDAYS.map((w) => (
           <div key={w} className="pb-1 text-center text-[11px] font-medium text-muted-foreground/70">
             {w}
@@ -369,6 +388,7 @@ function DayCell({
   return (
     <button
       data-date={day.date}
+      data-status={day.status}
       onClick={(e) => {
         onSelect();
         // Ctrl/Cmd+click toggles, Shift+click picks a range — plain click opens.
@@ -386,14 +406,15 @@ function DayCell({
           : ""
       }`}
       className={cn(
-        "group flex h-24 cursor-pointer select-none flex-col rounded-md p-2 text-left transition-all",
+        "group flex h-24 cursor-pointer select-none flex-col rounded-md p-2 text-left transition-all max-sm:h-auto max-sm:flex-row max-sm:items-center max-sm:gap-3 max-sm:py-2",
         meta.cellClass,
         selected && "outline outline-2 outline-ring",
         picked && "ring-2 ring-primary"
       )}
     >
-      <div className="flex items-start justify-between">
-        <span className="flex items-center gap-1.5 text-sm font-semibold">
+      <div className="flex items-start justify-between max-sm:flex-row-reverse max-sm:items-center">
+        <span className="flex items-center gap-1.5 text-sm font-semibold max-sm:w-16">
+          <span className="sm:hidden">{format(parseISO(day.date), "EEE")}</span>
           {format(parseISO(day.date), "d")}
           {day.hasContext && (
             <span className="h-1.5 w-1.5 rounded-full bg-info" title="Has context notes" />
@@ -409,7 +430,7 @@ function DayCell({
             onTogglePick(e.shiftKey);
           }}
           className={cn(
-            "flex size-4 items-center justify-center rounded border transition-opacity",
+            "flex size-4 items-center justify-center rounded border transition-opacity max-sm:mr-2 max-sm:size-8 max-sm:opacity-100",
             picked
               ? "border-primary bg-primary text-primary-foreground opacity-100"
               : "border-muted-foreground/50 bg-background/40",
@@ -419,14 +440,18 @@ function DayCell({
           {picked && <Check size={11} strokeWidth={3} />}
         </span>
       </div>
-      <div className="mt-auto text-[10px] leading-tight text-muted-foreground">
+      <span className="flex flex-1 items-center gap-2 text-[13px] sm:hidden">
+        <i className={cn("size-2 shrink-0 rounded-full", meta.dotClass)}/>
+        {day.status === "analyzed" ? "Ready" : day.status === "partial" ? "Partial" : day.status === "empty" ? "Off" : meta.label.split(" — ")[0]}
+      </span>
+      <div className="mt-auto text-[10px] leading-tight text-muted-foreground max-sm:my-auto max-sm:text-right max-sm:text-xs">
         {day.activeMinutes >= 15 && <div>{fmtDuration(day.activeMinutes)} active</div>}
         {day.zepMinutes > 0 && (
           <div className="text-ok/80">{fmtDuration(day.zepMinutes)} in ZEP</div>
         )}
       </div>
       {(day.activeMinutes > 0 || day.zepMinutes > 0) && (
-        <div className="mt-1 flex flex-col gap-0.5" aria-hidden>
+        <div className="mt-1 flex flex-col gap-0.5 max-sm:hidden" aria-hidden>
           <Bar minutes={day.activeMinutes} max={maxMinutes} className="bg-muted-foreground/60" />
           <Bar minutes={day.zepMinutes} max={maxMinutes} className="bg-ok" />
         </div>

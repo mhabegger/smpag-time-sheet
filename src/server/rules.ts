@@ -86,7 +86,9 @@ If the user provided context notes for the day (e.g. "customer visit at CHM 9-12
 - 70-89: strong inference from apps/titles
 - 40-69: plausible but ambiguous — explain in "reasoning"
 - <40: guess — prefer _26-Unclear/Unklar or leave for the user
-- "reasoning" is ONLY for entries below 70 (one short sentence). For 70+ set it to null.
+- For each customer assignment cite the time and specific work signal in "reasoning". Do not copy private text. Explain uncertainty below 70.
+- A customer name in an inbox, idle window, calendar invitation, previous block or recurring rule alone does not prove work. Require an action tied to that customer or explicit user context. Never infer a customer from generic product work.
+- Keep ambiguous work visible as unclear with confidence below 70. Check for missed short calls, tickets, early and late work before returning. Do not round over private or unattended time. Leave billable null unless the user explicitly specifies it.
 
 ## Notes style
 Short, concrete, factual: what was worked on, with identifiers (PR #, ticket, customer, doc name). German or English matching the content is fine. Never invent details.
