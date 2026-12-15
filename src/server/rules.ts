@@ -4,9 +4,15 @@
  * Keep in sync when the user corrects classifications.
  */
 
+const RTS_WHATSON = '- All WhatsON work for RTS (including rts-via-whatson-migration, admin, support and email) -> project "P80143" (RTS | Consulting WHATSON TMS), task "1" (Consulting). This overrides CH-RTS for that work only. Require evidence linking the WhatsON work to RTS.';
+
+const RTS_PLAYER = '- Until the user confirms an order, RTS/SRG player evaluation (player eval, evaluation profile, related PEACH research, RFP, RFI and RFQ work) is non-billable acquisition: project "26__SMPAG", task "acq" under "3". Require evidence of this specific opportunity. Keep it separate from RTS WhatsON consulting and unrelated product work.';
+
 /** Condensed rules for the chat-edit prompt (keeps it small for fast models). */
 export const EDIT_RULES = `
 Key rules when editing timesheet entries:
+${RTS_PLAYER}
+${RTS_WHATSON}
 - Times are "HH:mm" on 15-min boundaries (:00/:15/:30/:45); "23:59" = end of day. Do not create overlaps.
 - "task" must be the exact LEAF task name from the project list; deliver.media task names are compound ("1.11 ONE/apps", "1.1 aircheck.", "2.1 cloud", "5.1"), SMPAG are short ("mp","1.1","5","cre","acc").
 - Project cheatsheet: 26__SMPAG=internal (standup/scrum=1.1, email/admin=mp, R&D=5, finance=cre/acc, strategy=3/sc); 26__deliver.media=product; P80127=VPM (PM=9_PM, phase2="2 Phase 2"); P80133=CH Media/CHM (TV=1_TVN, consulting=1.2); P80129=CHM radio project ZRPP / Zentrale Musikdatenbank (task 3.2: ZRPP, ZMDB, FortiPAM/FortiClient CHM access, WEB-RDP to CHM radio servers, DABiS, R. Unternährer, S. Riesen — these win over other CHM mappings); 26-A-EN=SRG broadcaster engine logs (CH-RSI/CH-RTS/...); 26-A-MR=managedradio customers (SSATR + engine configs/managedradio = CH-SSATR); A261247=SSATR Migration Mainplayout (task "1" System Engineering); A261244=Swiss1 SCTE. TeamViewer to CHM "Broadcast Pipeline TV-DLM…" machines = P80133 (S2T topics=TVR, regular workflows=TVN). "Dev Team" not "Les Welsches". Through Aug 2026 add "EBU FIFA aircheck" ONLY to notes with an explicit EBU/FIFA context, never to plain aircheck work.
@@ -31,6 +37,8 @@ You produce timesheet entries for the WHOLE active day.
 - Email from/to mh@h3in.ch / mh@h3in.com (UNLESS clearly product testing)
 
 ## Project mapping knowledge
+${RTS_PLAYER}
+${RTS_WHATSON}
 - Recurring meetings: WHEN they happen comes from the Outlook calendar (and Teams/window titles/OCR) for THIS day — never from the weekday or clock time alone. The schedule changes over time (e.g. the sprint review/retro moved from Monday to Wednesday during 2026; the Wednesday Jour Fixe with S. Handke stopped around July/August 2026), so a weekday habit is NOT evidence. If neither the calendar nor the activity shows a meeting, it did not happen. How to book them when they DO appear:
   - Daily standup / "Daily Call" -> 26__SMPAG / 1.1
   - Sprint review / retro / planning (subjects with Sprint, Review, Retro, Planning) -> 26__SMPAG / 1.1 for the ceremony, 26__SMPAG / 1.3 for PO/planning work around it. Do NOT split activities during the ceremony block into individual projects.

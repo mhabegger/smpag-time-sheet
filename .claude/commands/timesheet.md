@@ -102,6 +102,8 @@ Now analyze the ManicTime data and classify each work period into ZEP projects/t
 - **Zendesk tickets about aircheck** -> aircheck / {customer name}
 - **Zendesk tickets about musiccompanion** -> musiccompanion / {customer name}
 - **Zendesk tickets about managedstreaming or managedradio** -> managedstreaming or managedradio / {customer name}
+- **RTS/SRG player evaluation before an order** (player eval, evaluation profile, related PEACH research, RFP, RFI and RFQ work) -> `26__SMPAG` / `acq` under `3`, non-billable acquisition until the user confirms an order. Require evidence of this opportunity. Keep WhatsON consulting and unrelated product work separate.
+- **All WhatsON work for RTS** (including `rts-via-whatson-migration`, admin, support and email) -> P80143 (RTS | Consulting WHATSON TMS) / 1 Consulting. This overrides CH-RTS only when the WhatsON work is for RTS.
 - **SSATR mentioned together with engine configs or managedradio** (tickets, issues, screens) -> 26-A-MR (deliver.media managedradio) / CH-SSATR
 - **SSATR Mainplayout migration work** (migration planning, "Variante 4", playout system engineering) -> A261247 (SSATR | Migration Mainplayout (Variante 4)) / 1 System Engineering
 - **Frank Kok / TopOfMind** correspondence -> 26__deliver.media / 5.2 Partner Management
