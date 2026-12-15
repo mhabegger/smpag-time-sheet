@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Repository Review — time-sheet-claude — 2026-07-06</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --border: #e7e5e4;
+    --card: #ffffff; --code-bg: #f5f5f4; --accent: #0f766e;
+    --crit: #b91c1c; --crit-bg: #fef2f2; --high: #c2410c; --high-bg: #fff7ed;
+    --med: #a16207; --med-bg: #fefce8; --low: #4d7c0f; --low-bg: #f7fee7;
+    --info: #1d4ed8; --info-bg: #eff6ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #e7e5e4; --muted: #a8a29e; --border: #44403c;
+      --card: #292524; --code-bg: #292524; --accent: #2dd4bf;
+      --crit: #fca5a5; --crit-bg: #450a0a; --high: #fdba74; --high-bg: #431407;
+      --med: #fde047; --med-bg: #422006; --low: #bef264; --low-bg: #1a2e05;
+      --info: #93c5fd; --info-bg: #172554;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 60rem; margin: 0 auto; padding: 2.5rem 1.5rem 5rem; }
+  h1 { font-size: 1.7rem; margin: 0 0 0.25rem; }
+  h2 { font-size: 1.3rem; margin: 3rem 0 1rem; padding-bottom: 0.4rem;
+       border-bottom: 2px solid var(--border); }
+  h3 { font-size: 1.05rem; margin: 1.8rem 0 0.5rem; }
+  .subtitle { color: var(--muted); margin-bottom: 2rem; }
+  code { background: var(--code-bg); border: 1px solid var(--border);
+         border-radius: 4px; padding: 0.1em 0.35em; font-size: 0.85em;
+         font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  pre { background: var(--code-bg); border: 1px solid var(--border);
+        border-radius: 8px; padding: 0.8rem 1rem; overflow-x: auto;
+        font-size: 0.82rem; line-height: 1.5; }
+  pre code { background: none; border: none; padding: 0; }
+  .badge { display: inline-block; font-size: 0.7rem; font-weight: 700;
+           letter-spacing: 0.04em; text-transform: uppercase; border-radius: 999px;
+           padding: 0.15em 0.7em; vertical-align: middle; margin-right: 0.5em; }
+  .b-crit { color: var(--crit); background: var(--crit-bg); }
+  .b-high { color: var(--high); background: var(--high-bg); }
+  .b-med  { color: var(--med);  background: var(--med-bg); }
+  .b-low  { color: var(--low);  background: var(--low-bg); }
+  .b-info { color: var(--info); background: var(--info-bg); }
+  .card { background: var(--card); border: 1px solid var(--border);
+          border-radius: 10px; padding: 1rem 1.25rem; margin: 0.9rem 0; }
+  .card h4 { margin: 0 0 0.4rem; font-size: 0.98rem; }
+  .card p { margin: 0.4rem 0; }
+  .card .fix { color: var(--muted); }
+  .card .fix strong { color: var(--fg); }
+  .loc { color: var(--muted); font-size: 0.82rem; }
+  ul { padding-left: 1.3rem; }
+  li { margin: 0.3rem 0; }
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+                  gap: 0.8rem; margin: 1.2rem 0; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+          padding: 0.9rem 1rem; }
+  .stat .n { font-size: 1.6rem; font-weight: 700; }
+  .stat .l { color: var(--muted); font-size: 0.82rem; }
+  .good { border-left: 4px solid var(--low); }
+  .toc { background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+         padding: 1rem 1.5rem; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Repository Review — <code>time-sheet-claude</code></h1>
+<div class="subtitle">2026-07-06 · full-codebase review (server, frontend, ZEP/ManicTime libraries, scripts, repo hygiene) · all findings verified against the code</div>
+
+<div class="summary-grid">
+  <div class="stat"><div class="n">3</div><div class="l">data-integrity issues worth fixing first</div></div>
+  <div class="stat"><div class="n">~20</div><div class="l">quick wins (small, non-breaking)</div></div>
+  <div class="stat"><div class="n">9</div><div class="l">larger improvements to decide on</div></div>
+  <div class="stat"><div class="n">0</div><div class="l">secrets in git history (verified clean)</div></div>
+</div>
+
+<div class="card good">
+<h4>Overall verdict</h4>
+<p>The architecture is sound and unusually careful for a personal tool: router loaders as the single read path, server functions as the only client/server boundary, atomic day-file writes, submit locks against double-clicks, stale-status self-healing, a correct path-containment check on screenshot access, and the submit dialog deliberately posting the on-screen snapshot rather than trusting autosave state. Nothing here requires breaking the current flow. The findings below are ranked so the ones that can <em>corrupt or misrepresent the data you bill against</em> come first.</p>
+</div>
+
+<div class="toc">
+<strong>Contents</strong>
+<ul>
+  <li><a href="#priorities">1. Fix-first: data integrity</a></li>
+  <li><a href="#qw-server">2. Quick wins — server &amp; ZEP</a></li>
+  <li><a href="#qw-frontend">3. Quick wins — frontend / interaction</a></li>
+  <li><a href="#qw-hygiene">4. Quick wins — repo hygiene &amp; config</a></li>
+  <li><a href="#larger">5. Larger improvements (for your review)</a></li>
+  <li><a href="#fine">6. Verified fine — checked, no action needed</a></li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="priorities">1. Fix-first: data integrity</h2>
+<p>These three can silently lose or misattribute timesheet data. All are small-to-medium fixes.</p>
+
+<div class="card">
+<h4><span class="badge b-crit">Critical</span>Unserialized read-modify-write in <code>updateDay</code> — concurrent writers lose data</h4>
+<p class="loc"><code>src/server/store.ts:46-54</code></p>
+<p>Every mutation does <code>loadDay → mutate → saveDay</code> with no per-date lock. Real interleavings in this app: (a) the analyzer's final write racing the 700&nbsp;ms debounced autosave — either the analysis result is silently discarded or your approvals/edits are wiped; (b) <code>submitDay</code>'s post-submit write racing a queued re-analysis, which can resurrect a just-submitted entry into the suggestions list (only ZEP's conflict-skip then prevents an actual double booking, surfacing as confusing "skipped" results). The analyzer's re-read-locked-entries-at-write-time logic shows awareness of this, but the re-read itself races.</p>
+<p class="fix"><strong>Fix:</strong> a per-date promise-chain mutex (<code>Map&lt;string, Promise&lt;void&gt;&gt;</code> on <code>globalThis</code>, like the existing singletons) wrapping load+mutate+save inside <code>updateDay</code>. ~15 lines; closes the whole class.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-crit">Critical</span>A corrupt day file is silently replaced by an empty record on the next write</h4>
+<p class="loc"><code>src/server/store.ts:25-32</code> + <code>46-54</code></p>
+<p><code>loadDay</code> catches <em>all</em> errors (missing file and JSON parse errors alike) and returns <code>null</code>; <code>updateDay</code> then writes <code>emptyRecord(date)</code> over it. A truncated file (crash, disk hiccup, manual edit) means the very next incidental write — even the queue setting <code>status: "analyzing"</code> — permanently destroys approved suggestions, context notes, and the <code>submitResult</code> record of what was already booked.</p>
+<p class="fix"><strong>Fix:</strong> distinguish <code>err.code === "ENOENT"</code> from parse errors; on parse error, rename the file aside (<code>.corrupt</code>) and surface an error instead of treating it as missing.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-crit">Critical</span>Autosave failures silently discard edits</h4>
+<p class="loc"><code>src/routes/day.$date.tsx:131-154</code></p>
+<p><code>dirtyRef.current = false</code> is set <em>before</em> <code>saveDayEntries</code> settles and the rejection is discarded (<code>void save…</code>). If the save fails (dev server restarted, validation error), your approvals and time edits are gone on next navigation with zero feedback — and the unmount flush won't retry because the dirty flag is already cleared. Same pattern at all three save sites.</p>
+<p class="fix"><strong>Fix:</strong> <code>.catch(() =&gt; { dirtyRef.current = true; setSaveError(…) })</code> and a small "unsaved" indicator in the header.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="qw-server">2. Quick wins — server &amp; ZEP</h2>
+
+<div class="card">
+<h4><span class="badge b-high">High</span>Ambiguous duplicate task names resolve silently to an arbitrary task</h4>
+<p class="loc"><code>src/zep/submit-lib.ts:133-136</code></p>
+<p>When a project has two active leaf tasks with the same name under different parents and no <code>subtask</code> disambiguates, <code>candidates.find((t) =&gt; t.parent_id !== null) ?? candidates[0]</code> picks one arbitrarily with <strong>no warning</strong> — hours, note, and billable flag land on the wrong ZEP task.</p>
+<p class="fix"><strong>Fix:</strong> when more than one candidate remains after narrowing, throw with the candidate paths (or at minimum push a warning naming which task was picked).</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-high">High</span>ZEP client: no HTTP timeout, and pagination can loop forever</h4>
+<p class="loc"><code>src/zep/client.ts:17-24, 88-98</code></p>
+<p>The axios instance sets no <code>timeout</code> (axios default is infinite) — one hung ZEP request stalls a dashboard load, analysis, or submit indefinitely. In <code>fetchAllPages</code>, if a 200 response ever lacks <code>meta</code> (proxy page, API change), <code>page &gt;= undefined</code> is <code>false</code> and the loop spins forever against ZEP.</p>
+<p class="fix"><strong>Fix:</strong> <code>timeout: 30_000</code> on the instance; <code>if (!resp.data.meta?.last_page || page &gt;= resp.data.meta.last_page) break;</code></p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>Month computed in UTC in two places while the rest of the app uses local time</h4>
+<p class="loc"><code>src/server/zep.ts:98</code>, <code>src/server/fns.ts:61</code></p>
+<p><code>new Date().toISOString().slice(0, 7)</code> is UTC. In Europe/Zurich, between local 00:00 and 01:00/02:00 on the 1st of a month, project-cache warming targets the <em>previous</em> month while analysis operates on the new one — first analyses of the month run against a cold or stale store. (You work early mornings, so this window is not hypothetical.) Related: <code>getMonthRange</code> in <code>src/zep/projects.ts:26-34</code> mixes UTC parsing with local getters.</p>
+<p class="fix"><strong>Fix:</strong> <code>format(new Date(), "yyyy-MM")</code> in both places; string-slice or <code>parseISO</code> in <code>getMonthRange</code>.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span><code>maxRowCount: 10000</code> truncates heavy days silently</h4>
+<p class="loc"><code>src/server/manictime.ts:109</code></p>
+<p>A day exceeding 10,000 combined-activity rows returns a truncated dump with no error — the analyzer produces a timesheet missing the tail of the day or marks real work as a gap.</p>
+<p class="fix"><strong>Fix:</strong> after parsing, if the row count hits the cap, throw (or set a visible warning on the day) instead of silently under-booking.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>ZEP outage renders as "no entries" / "everything invalid" with no explanation</h4>
+<p class="loc"><code>src/server/service.ts:256-296</code>, <code>src/routes/day.$date.tsx:56</code></p>
+<p><code>getDayDetail</code> maps a failed attendance fetch to an empty list — the day looks completely untracked, inviting a re-submit (the conflict check holds, but "skipped" results look like errors). Likewise the loader's <code>fetchOptions(...).catch(() =&gt; [])</code> turns every project/task combobox red ("unknown project/task") and disables all submit checkboxes with no hint it was a fetch failure.</p>
+<p class="fix"><strong>Fix:</strong> add <code>zepError?: string</code> to <code>DayDetail</code> and render a banner; when <code>options.length === 0</code>, show "Could not load ZEP projects — hit Refresh" instead of treating all rows as invalid.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>Server-fn validators are typed pass-throughs — zod is right there</h4>
+<p class="loc"><code>src/server/fns.ts</code> (all validators)</p>
+<p>Every <code>.validator((d: {...}) =&gt; d)</code> is a compile-time cast with zero runtime validation. Deeper backstops exist (date regex in <code>fileFor</code>, path containment in <code>readScreenshot</code>), but <code>queueAnalysis</code> accepts arbitrary strings as dates (a malformed one throws mid-loop, leaving earlier dates queued) and <code>tier</code> is never checked against the enum.</p>
+<p class="fix"><strong>Fix:</strong> real zod schemas per fn, e.g. <code>z.object({ dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(100), tier: z.enum(["fast","balanced","best"]).optional() })</code>.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>No prompt caching on the API path — the stable ~10-20K-token prefix is re-billed every queued day</h4>
+<p class="loc"><code>src/server/llm.ts:189-194</code>, <code>src/server/analyzer.ts:256-272</code></p>
+<p><code>CLASSIFICATION_RULES</code> and the monthly project list are byte-identical across a bulk catch-up run (the queue is sequential, so consecutive calls land inside the 5-minute cache TTL), but day-specific content is interleaved <em>before</em> the project list and there is no <code>cache_control</code>, so no prefix ever reuses.</p>
+<p class="fix"><strong>Fix:</strong> move rules + project list into a <code>system</code> block with <code>cache_control: {type: "ephemeral"}</code>; keep day-specific content in the user message. (Minimum cacheable prefix is 4096 tokens on Haiku 4.5 — rules+project list together clear it.)</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-low">Low</span>Queue tier-map leak + inconsistent default tier</h4>
+<p class="loc"><code>src/server/queue.ts:47</code>, <code>src/server/fns.ts:95</code>, <code>src/lib/models.ts:5</code></p>
+<p><code>state.tiers[date] = tier</code> runs before the dedup <code>continue</code>, so re-enqueueing a currently-running date leaves an orphan entry (and silently re-tiers a pending date queued at a different tier). Separately, <code>queueAnalysis</code> defaults to <code>"fast"</code> while <code>DEFAULT_TIER</code> is <code>"balanced"</code>.</p>
+<p class="fix"><strong>Fix:</strong> move the tier assignment below the dedup check; import <code>DEFAULT_TIER</code> in fns.ts.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-low">Low</span><code>ocrScreenshot</code> reads + base64-encodes the full image just to run the path check</h4>
+<p class="loc"><code>src/server/fns.ts:84-86</code></p>
+<p class="fix"><strong>Fix:</strong> extract the containment check from <code>readScreenshot</code> into <code>assertInsideScreenshotsRoot(path)</code> and call that before OCR.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-low">Low</span>Screenshot filename timezone offset always parsed as positive</h4>
+<p class="loc"><code>src/manictime/screenshots.ts:31</code></p>
+<p><code>`…+${tzHours}:${tzMinutes}`</code> hard-codes <code>+</code> — screenshots taken in a negative-offset zone (US travel) get timestamps hours off, mis-slotting OCR samples. One-line fix: carry the sign through the regex.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="qw-frontend">3. Quick wins — frontend / interaction</h2>
+
+<div class="card">
+<h4><span class="badge b-high">High</span>Screenshot viewer can display the wrong screenshot after fast navigation</h4>
+<p class="loc"><code>src/components/screenshots.tsx:148-164</code></p>
+<p>The sequence guard is only bumped in the uncached branch. Open uncached shot A (fetch in flight) → arrow to cached shot B (returns early, <code>seq</code> unchanged) → A's fetch resolves and passes the stale guard → screenshot A renders under B's title. For a tool whose point is verifying what you worked on, that's genuinely misleading.</p>
+<p class="fix"><strong>Fix:</strong> increment <code>seq.current</code> at the top of the effect (both branches).</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-high">High</span><code>[</code> / <code>]</code> hotkeys are dead on Swiss/German keyboard layouts</h4>
+<p class="loc"><code>src/lib/hotkeys.ts:46</code></p>
+<p><code>if (e.ctrlKey || e.metaKey || e.altKey) return;</code> — on Windows with a de-CH layout, <code>[</code> and <code>]</code> are typed with AltGr, which browsers report as <code>ctrlKey && altKey</code>, so the app's primary prev/next month/day shortcuts never fire.</p>
+<p class="fix"><strong>Fix:</strong> allow the AltGr case — <code>if ((e.ctrlKey || e.metaKey || e.altKey) && !(e.ctrlKey && e.altKey)) return;</code> — or add layout-independent aliases (<code>,</code>/<code>.</code>).</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>Hotkey <code>a</code> / <code>Shift+A</code> bypasses the busy guard and swallows errors</h4>
+<p class="loc"><code>src/routes/index.tsx:76-85, 104-105</code></p>
+<p>The button is <code>disabled={busy}</code> but the hotkey path calls <code>analyze</code> directly — holding <code>a</code> fires <code>queueAnalysis</code> repeatedly before the first invalidate lands, and a rejection is an unhandled promise (no error surfaced, unlike ChatEdit/SubmitDialog).</p>
+<p class="fix"><strong>Fix:</strong> <code>if (busy) return;</code> at the top of <code>analyze</code> plus a <code>.catch</code> that surfaces the message.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>Context notes have no unmount flush — browser back/forward loses typed text</h4>
+<p class="loc"><code>src/routes/day.$date.tsx:185-188</code></p>
+<p>Context saving relies on <code>onBlur</code>; navigating via mouse buttons 4/5 or history shortcuts doesn't blur the textarea. Entries got a dedicated unmount-flush effect — context deserves the same.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span><code>endMinOf</code> duplicated three times with inconsistent semantics</h4>
+<p class="loc"><code>day-timeline.tsx:20</code> (<code>24*60</code>) vs <code>entry-table.tsx:37</code> / <code>submit-dialog.tsx:21</code> (<code>24*60-1</code>)</p>
+<p>A <code>…–23:59</code> entry renders one minute wider on the timeline than the durations the table and submit dialog compute.</p>
+<p class="fix"><strong>Fix:</strong> one canonical helper in <code>src/lib/utils.ts</code>.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>Project-refresh polling loop survives unmount for up to 80&nbsp;s</h4>
+<p class="loc"><code>src/components/use-project-refresh.ts:19-24</code></p>
+<p>Navigating away mid-refresh leaves the loop polling <code>fetchProjectStatus</code> and finally calling <code>after()</code> (a <code>router.invalidate</code> closure from the unmounted route). It also gives up silently after 80&nbsp;s.</p>
+<p class="fix"><strong>Fix:</strong> a <code>cancelled</code> flag set in effect cleanup, checked each iteration; surface the timeout case.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>No <code>defaultErrorComponent</code> / <code>defaultPendingComponent</code> on the router</h4>
+<p class="loc"><code>src/router.tsx:4-10</code></p>
+<p>A loader throw (ManicTime DB locked, ZEP down) drops you on TanStack's raw error screen with no way back; month navigation has no pending indicator.</p>
+<p class="fix"><strong>Fix:</strong> a few lines — error component with retry/back, small pending spinner — covers every route at once.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-low">Low</span>Assorted one-liners</h4>
+<ul>
+<li><code>src/components/ui/dialog.tsx:21</code> — needs <code>stopImmediatePropagation</code>; with two dialogs open, one Escape closes both (all listeners are on <code>window</code>).</li>
+<li><code>src/components/combobox.tsx:108</code> — <code>w-[minmax(100%,24rem)]</code> is invalid CSS outside grid templates (silently dropped); delete it or use <code>w-max</code>.</li>
+<li><code>src/components/entry-table.tsx:266</code> — sort tiebreak <code>(a.kind === "zep" ? -1 : 1)</code> is non-antisymmetric; use <code>(a.kind === "zep" ? 0 : 1) - (b.kind === "zep" ? 0 : 1)</code>.</li>
+<li><code>src/components/screenshots.tsx:17</code> — <code>missing</code> is computed from a possibly-stale closure over <code>thumbs</code>; compute inside the functional <code>setThumbs</code> update or keep a <code>loadedRef</code> Set.</li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="qw-hygiene">4. Quick wins — repo hygiene &amp; config</h2>
+<p><strong>Secrets verdict: clean.</strong> <code>.env</code> was never committed anywhere (including checkpoint refs); <code>.env.example</code> history contains only placeholders.</p>
+
+<div class="card">
+<h4><span class="badge b-high">High</span><code>.claude/settings.local.json</code> is tracked in git</h4>
+<p>It contains machine-specific personal data (absolute <code>C:\Users\mh\…</code> paths with session UUIDs, one-off permission entries) and churns every session. By convention <code>settings.local.json</code> is personal/untracked. No secrets inside, so no history rewrite needed.</p>
+<p class="fix"><strong>Fix:</strong> <code>git rm --cached .claude/settings.local.json</code> and add it to <code>.gitignore</code>.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span>Env documentation drift</h4>
+<ul>
+<li><code>TIMESHEET_MODEL</code> is documented in <code>.env.example:13</code> and <code>README.md:65</code> but <strong>read nowhere in the code</strong> — setting it silently does nothing. Delete the docs or wire it into <code>API_MODEL</code> selection in <code>llm.ts</code>.</li>
+<li><code>ANTHROPIC_AUTH_TOKEN</code> is honored by <code>llm.ts:126</code> as equivalent to an API key but missing from <code>.env.example</code>.</li>
+</ul>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Medium</span><code>tsconfig.json</code> excludes <code>scripts/</code> — <code>pnpm typecheck</code> never checks them</h4>
+<p>The four <code>scripts/*.ts</code> utilities import <code>src/server/*</code> directly and silently rot when signatures change. They're also referenced nowhere (no package.json scripts, no README mention). Add <code>"scripts/**/*"</code> to <code>include</code> and a one-line "Dev scripts" README section. Nit: <code>scripts/browser-test.ts:9</code> hardcodes the x86 Edge path.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-low">Low</span>Smaller items</h4>
+<ul>
+<li><code>pending-2026-06-02.yaml</code> — month-old leftover CLI batch in the repo root (gitignored, but deletable to avoid an accidental resubmit).</li>
+<li><code>src/manictime/ocr.ps1:52</code> — strips every character above <code>\xFF</code> from OCR text: em-dashes, curly quotes, <code>€</code> all become spaces, degrading LLM input. Narrow the strip to control chars (<code>[\x00-\x1F]</code>); <code>ConvertTo-Json</code> already escapes safely.</li>
+<li><code>src/manictime/ocr.ps1:33-34</code> — the structured JSON error is printed then <code>exit 1</code>, but <code>execFileAsync</code> throws on non-zero exit and discards it; <code>exit 0</code> after printing (the caller handles per-image errors).</li>
+<li>No lint/format script — a <code>prettier --check/--write</code> pair (or Biome) is enough at this size.</li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="larger">5. Larger improvements (for your review)</h2>
+<p>These need a design decision or a contained refactor. Ordered by value.</p>
+
+<div class="card">
+<h4><span class="badge b-crit">Decide</span>5.1 Concurrency model for day records: per-date mutex + revision token</h4>
+<p>The <code>updateDay</code> mutex (§1) fixes lost <em>writes</em>, but two flows still overwrite newer state with a stale client snapshot by design:</p>
+<ul>
+<li><strong>Chat-edit and <code>saveEntries</code> are last-writer-wins</strong> (<code>analyzer.ts:558-561</code>): the result is computed entirely from the entries the browser sent. If an analysis completed or an autosave landed while the (LLM-slow) chat edit ran, the server's newer state is silently replaced.</li>
+<li><strong>Background polling clobbers in-progress edits</strong> (<code>day.$date.tsx:74-85</code>): re-analyzing a day that already has entries leaves the table editable while the 2.5&nbsp;s poll runs; when analysis completes, <code>analyzedAt</code> changes the <code>resetKey</code> and every edit made in that window is replaced without warning. The same reset can swap entries <em>while the SubmitDialog is open</em>, changing the review list mid-confirmation.</li>
+</ul>
+<p class="fix"><strong>Proposed design:</strong> add a <code>revision</code> counter to <code>DayRecord</code>, echoed by the client on <code>saveEntries</code>/<code>chatEdit</code> and rejected (or merged) on mismatch. In the UI: lock the entry table (read-only overlay) while <code>status === "analyzing"</code>, and snapshot <code>entries</code> into SubmitDialog state on open. This is the one place where a bit of design work eliminates every remaining way the app can drop your edits.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-high">Decide</span>5.2 Privacy filter exists only as dead code — raw titles and OCR text go to the API</h4>
+<p><code>PrivacyFilter</code> + <code>DEFAULT_PRIVACY_FILTER</code> (<code>formatter.ts:156-206</code>, <code>manictime/types.ts:42-47</code>: WhatsApp, galaxus.ch, personal email patterns) implement code-level filtering — but only the CLI-era <code>src/index.ts</code> exports it; the web pipeline (<code>timeline-lib.ts</code> → <code>renderTimelineText</code>, plus raw OCR in <code>screenshots.ts</code>) applies <strong>no</strong> filtering. Privacy currently relies on a prompt instruction ("EXCLUDE these — mark as private") that runs <em>after</em> window titles and OCR text have already left the machine to the Anthropic API — or into the Claude CLI transcript on disk.</p>
+<p class="fix"><strong>Proposed design:</strong> apply the filter inside <code>loadBlocks</code>/<code>getOcrSamples</code> before prompt construction — the LLM only needs to know a private <em>gap</em> exists, not its contents. Alternatively, consciously accept and document that raw titles are sent. Either way, make it a decision instead of an accident.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-high">Decide</span>5.3 Retire or fold in the CLI-era duplicates</h4>
+<ul>
+<li><strong>Two submit paths that have drifted:</strong> <code>AttendanceManager.submit</code> (CLI) lacks the intra-batch overlap validation and per-entry outcomes the web path gained — a <code>pending.yaml</code> with internally overlapping rows submits the first and skips nothing. Fold the loop into <code>submit-lib.ts</code> so both callers share it.</li>
+<li><strong>Leaf-task detection copy-pasted four times</strong> (<code>projects.ts</code> ×2, <code>server/zep.ts</code> ×2) with subtle disagreements. One <code>getLeafTasks(projectId)</code> on <code>ZepProjectStore</code> ends the drift.</li>
+<li><strong>Duplicate rounding/time libraries:</strong> <code>src/models/rounding.ts</code> duplicates <code>src/lib/utils.ts</code> function-for-function; <code>src/models/time-block.ts</code> and <code>formatter.ts</code> are referenced only by <code>src/index.ts</code> (the legacy skill surface). Mark <code>src/index.ts</code> as CLI/skill-only or delete the unused halves — today a fix to one rounding function predictably misses its twin.</li>
+</ul>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Decide</span>5.4 Observability: silent error swallowing has no floor</h4>
+<p><code>refreshMonth</code> <code>catch {}</code> (wrong ZEP token → "Refresh" just never completes, no reason shown); <code>getOcrSamples</code> → <code>[]</code> on any error (a broken <code>ocr.ps1</code> silently degrades classification forever); MCP <code>stderr: "ignore"</code> hides ManicTimeMcp startup errors; <code>toEntryViews</code> falls back to numeric IDs. Each is individually defensible; combined, there is no way to notice degradation.</p>
+<p class="fix"><strong>Proposed:</strong> a 20-line <code>log.warn(scope, err)</code> helper called at every intentional swallow point, plus surfacing <code>refreshMonth</code>'s last error in <code>projectRefreshStatus()</code> so the UI can show why a refresh failed.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Decide</span>5.5 Unit tests over the money-path logic</h4>
+<p>There is no test runner. The pure logic that corrupts a timesheet when it regresses — <code>submit-lib.ts</code> (alignment, leaf resolution, billability), <code>timeline-lib.ts</code> (bucketing), <code>analyzer.ts</code>'s <code>sanitizeEntries</code> (blocked-range slicing), and the duplicated rounding helpers — is exactly the code that's cheapest to unit-test. A dozen <code>vitest</code> tests (<code>"test": "vitest run"</code>) is the highest-value testing investment here; the smoke scripts can stay as live integration checks.</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Decide</span>5.6 Project refresh: sequential N+1, no failure isolation, blocks first-touch of old months</h4>
+<p><code>ZepProjectStore.refresh</code> fetches tasks+activities per project serially (the acknowledged ~30&nbsp;s); one transient 500 aborts the whole refresh, caught and discarded upstream. Worse, <code>getMonthStore</code> for a month with no disk cache runs this fetch <em>synchronously inside</em> <code>analyzeDay</code>/<code>getDayDetail</code>. Parallelize with limited concurrency (~4), keep per-project failures as warnings, and persist <code>monthStores</code> on <code>globalThis</code> like the other singletons (it alone resets on HMR).</p>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Decide</span>5.7 LLM path robustness</h4>
+<ul>
+<li>No <code>stop_reason === "max_tokens"</code> check — a truncated structured output surfaces as the misleading "no parseable structured output" instead of "raise max_tokens".</li>
+<li>The CLI retry loop retries a 10-minute timeout with another full 10-minute run plus a "your previous response was invalid" suffix that's meaningless for a timeout. Branch: retry parse failures with the correction suffix; fail fast on timeout/non-zero exit.</li>
+<li><code>API_MODEL</code> and <code>CLI_MODEL</code> are identical tables maintained twice — collapse to one.</li>
+<li><code>runClaude</code> passes the full <code>process.env</code> (including <code>ZEP_TOKEN</code>) to the spawned CLI; pass a filtered env.</li>
+<li>The OAuth-token borrowing from <code>~/.claude/.credentials.json</code> works today but is unsupported surface that can break (or violate ToS assumptions) on any Claude Code update — consider making it opt-in via an env flag rather than default-on for the Fast tier.</li>
+</ul>
+</div>
+
+<div class="card">
+<h4><span class="badge b-med">Decide</span>5.8 Frontend structure: mutation wrapper, dialog a11y, component size</h4>
+<ul>
+<li><strong>Centralize mutation handling:</strong> ChatEdit and SubmitDialog surface errors; <code>analyze</code>, <code>toggleIgnore</code>, <code>saveContextNow</code>, and the autosave all fire-and-forget. One <code>useMutation</code>-style helper gives every write a pending flag and error surface, and eliminates the ad-hoc <code>busy</code>/<code>starting</code>/<code>refreshing</code> booleans across three files.</li>
+<li><strong>Dialog primitives:</strong> the shared Dialog has no portal, focus trap, focus restore, <code>aria-labelledby</code>, or scroll lock — Tab reaches (and Enter activates) controls behind the overlay. Swapping the internals for native <code>&lt;dialog&gt;</code> or Radix fixes all four dialogs at once; Radix Popover/Command would also give the Combobox its missing ARIA semantics.</li>
+<li><strong>Split the giants:</strong> <code>entry-table.tsx</code> (682 lines — the entry <code>&lt;tr&gt;</code> alone is ~200 lines inside a flatMap inside an IIFE) → extract <code>EntryRow</code>, <code>GapRow</code>, and the pure array mutations (<code>splitEntry</code>/<code>mergeDown</code>/…) into <code>src/lib/</code> where they're unit-testable. <code>day.$date.tsx</code> (513 lines) → extract a <code>useAutosavedEntries(date, record)</code> hook, which is also where the autosave-error fix (§1) naturally lives.</li>
+<li><strong>DOM-query hotkey targets</strong> (<code>document.querySelector("[data-add-entry]")?.click()</code>) are brittle cross-file contracts — pass refs or lift the actions so hotkeys call the same functions the buttons do.</li>
+</ul>
+</div>
+
+<div class="card">
+<h4><span class="badge b-low">Decide</span>5.9 Submit-dialog defaults; axios; TS strictness; checkpoint refs</h4>
+<ul>
+<li><strong>Submit defaults invite over-submission:</strong> with nothing approved, the dialog pre-checks <em>every</em> valid entry — pressing <code>s</code> → Submit on a freshly analyzed day books 30-confidence guesses, and the dialog never shows the overlap conflicts EntryTable already computes. Consider badging conflicts in the dialog and default-checking only above a confidence threshold, with a visible "N unreviewed entries selected" line.</li>
+<li><strong>Drop axios for built-in fetch:</strong> axios is used in exactly one file (<code>zep/client.ts</code>, no interceptors) — rewriting on fetch removes a runtime dependency from the money path. Re-verify submit/conflict-skip error shapes afterwards.</li>
+<li><strong>TS strictness:</strong> <code>strict</code> is on, but <code>noUncheckedIndexedAccess</code> (valuable here: lots of <code>results[0]</code>, regex-match, and ManicTime row indexing), <code>noUnusedLocals</code>/<code>Parameters</code>, <code>noFallthroughCasesInSwitch</code> are off. Enabling surfaces a triage batch — hence "larger".</li>
+<li><strong>Local checkpoint refs (<code>refs/t3/checkpoints/*</code>) contain snapshots of <code>pending.yaml</code> and <code>settings.local.json</code>.</strong> Nothing is exposed today (remote has only <code>origin/main</code>), but a future <code>push --mirror</code>/<code>clone --mirror</code>/bundle would ship real timesheet data. Policy: periodically prune the refs, or remember never to mirror this repo.</li>
+</ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="fine">6. Verified fine — checked, no action needed</h2>
+<table>
+<tr><th>Area</th><th>Verdict</th></tr>
+<tr><td>Secrets in git history</td><td>Clean — <code>.env</code> never committed anywhere incl. checkpoint refs; example file has placeholders only</td></tr>
+<tr><td>Command injection (OCR path)</td><td>Not possible — <code>execFile</code> with arg array (no shell); <code>|</code> delimiter illegal in Windows filenames; client paths gated by a correct <code>relative()</code>-based containment check</td></tr>
+<tr><td>Anthropic API usage</td><td>Model IDs (<code>claude-haiku-4-5</code>, <code>claude-sonnet-5</code>, <code>claude-opus-4-8</code>) and <code>messages.parse</code> + <code>output_config</code>/<code>zodOutputFormat</code> verified correct against current docs</td></tr>
+<tr><td>Double-submit protection</td><td>Server-side per-date submit lock + ZEP conflict skip both hold; submit posts the exact reviewed snapshot by design</td></tr>
+<tr><td>Stale-status handling</td><td><code>resolveStatus</code>/<code>reconcileStaleAnalyzing</code> correctly self-heal records left "analyzing" by a dead queue</td></tr>
+<tr><td>ManicTime MCP client</td><td>HMR-safe singleton, reconnect-and-retry-once, original error surfaced</td></tr>
+<tr><td>Dependencies</td><td><code>lucide-react</code> 1.x fine with React 19 (peer-dep verified, all 18 icons exist); <code>@modelcontextprotocol/sdk</code>, <code>class-variance-authority</code>, <code>puppeteer-core</code> (devDep) all legitimately used</td></tr>
+<tr><td>README accuracy</td><td>Matches reality — scripts, port, shortcuts, data dirs all verified (except the <code>TIMESHEET_MODEL</code> line, §4)</td></tr>
+<tr><td>Env validation</td><td><code>src/config/env.ts</code> uses zod properly with a helpful failure message</td></tr>
+</table>
+
+<p style="margin-top:3rem;color:var(--muted);font-size:0.82rem">Generated 2026-07-06 by a multi-agent code review (server, frontend, hygiene sweeps + manual verification of all high-severity findings against the working tree at commit <code>713ecf6</code>).</p>
+
+</div>
+</body>
+</html>

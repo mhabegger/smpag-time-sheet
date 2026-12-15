@@ -43,7 +43,8 @@ export function isBillable(project: ZepProject): boolean {
 /** Whether the user can override the billable flag for this project */
 export function isBillableUserChangeable(project: ZepProject): boolean {
   const name = project.default_billability?.name ?? "";
-  return name.includes("änderbar") && !name.includes("nicht änderbar");
+  return (name.includes("änderbar") && !name.includes("nicht änderbar")) ||
+    name.toLowerCase().includes("user can change the flag");
 }
 
 export class ZepProjectStore {

@@ -113,7 +113,7 @@ const EntrySchema = z.object({
   confidence: z.number().describe("0-100"),
   reasoning: z
     .union([z.string(), z.null()])
-    .describe("Only when confidence < 70: one short sentence why; otherwise null"),
+    .describe("Short timed evidence for customer assignments or explanation of uncertainty, otherwise null"),
 });
 
 const NonWorkSchema = z.object({
@@ -490,7 +490,7 @@ Respond with ONLY a JSON object (no prose, no markdown) with this exact shape:
     { "from": "HH:mm", "to": "HH:mm", "project": "<exact ZEP project name>",
       "task": "<exact leaf task name>", "subtask": null,
       "note": "short factual description", "billable": null,
-      "confidence": 0-100, "reasoning": "<only when confidence < 70, else null>" }
+      "confidence": 0-100, "reasoning": "<timed customer evidence or uncertainty, else null>" }
   ],
   "nonWork": [
     { "from": "HH:mm", "to": "HH:mm", "kind": "lunch"|"private"|"away"|"break"|"meeting"|"commute"|"errand", "note": "what it was, or null" }

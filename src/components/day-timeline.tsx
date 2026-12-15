@@ -76,7 +76,7 @@ export function DayTimeline({
           {hours.map((h) => (
             <span
               key={h}
-              className="absolute -translate-x-1/2 tabular-nums"
+              className={cn("absolute -translate-x-1/2 whitespace-nowrap tabular-nums", hours.length > 12 && h % 2 && "max-sm:hidden")}
               style={{ left: `${pos(h * 60)}%` }}
             >
               {h}
@@ -252,9 +252,9 @@ export function DayTimeline({
             </div>
           </div>
         ) : (
-          <span className="opacity-50">
-            Hover the activity row for details · click a suggested block to jump
-            to its entry · striped areas on the Suggested row are unbooked gaps
+          <span className="opacity-70">
+            <span className="max-sm:hidden">Hover the activity row for details · </span>
+            Select a block to jump to its entry. Stripes show unbooked gaps.
           </span>
         )}
       </div>

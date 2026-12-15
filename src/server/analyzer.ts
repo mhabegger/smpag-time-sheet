@@ -514,6 +514,10 @@ function applyOperations(
       if (op.from) e.from = snapTimeStr(op.from, "nearest");
       if (op.to) e.to = op.to === "23:59" ? "23:59" : snapTimeStr(op.to, "nearest");
       if (op.project) {
+        if (e.project !== op.project) {
+          e.billable = undefined;
+          e.task = "";
+        }
         e.project = op.project;
         if (op.task) e.task = op.task;
         e.subtask = op.subtask ?? undefined;

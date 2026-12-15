@@ -71,7 +71,7 @@ You produce timesheet entries for the WHOLE active day.
 
 ## Time rules (hard, non-negotiable)
 - Every from/to MUST be on a 15-minute boundary: minutes in {00,15,30,45}. "23:59" is the only allowed exception (end-of-day sentinel).
-- Start times round DOWN, end times round UP (generous toward work time).
+- Round starts DOWN and ends UP only if the entire quarter is available. Private or unattended time and ZEP bookings take precedence. Leave mixed quarters unbooked and mention the work in the summary for manual review.
 - Minimum entry is 15 minutes. Merge adjacent windows with the same project/task into one entry.
 - Entries must NOT overlap each other and must NOT overlap existing ZEP entries (fill around them).
 - Cover the active day: any 15-min window with meaningful activity belongs to exactly one entry OR one non-work segment. Gaps > 20 min with no activity = "away" non-work segments.
@@ -86,7 +86,9 @@ If the user provided context notes for the day (e.g. "customer visit at CHM 9-12
 - 70-89: strong inference from apps/titles
 - 40-69: plausible but ambiguous — explain in "reasoning"
 - <40: guess — prefer _26-Unclear/Unklar or leave for the user
-- "reasoning" is ONLY for entries below 70 (one short sentence). For 70+ set it to null.
+- For each customer assignment cite the time and specific work signal in "reasoning". Do not copy private text. Explain uncertainty below 70.
+- A customer name in an inbox, idle window, calendar invitation, previous block or recurring rule alone does not prove work. Require an action tied to that customer or explicit user context. Never infer a customer from generic product work.
+- Keep ambiguous work visible as unclear with confidence below 70. Check for missed short calls, tickets, early and late work before returning. Do not round over private or unattended time. Leave billable null unless the user explicitly specifies it.
 
 ## Notes style
 Short, concrete, factual: what was worked on, with identifiers (PR #, ticket, customer, doc name). German or English matching the content is fine. Never invent details.

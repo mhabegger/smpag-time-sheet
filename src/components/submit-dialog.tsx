@@ -2,7 +2,8 @@ import * as React from "react";
 import { AlertTriangle, Check, Loader2, Send } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { canGroup, duration, reviewRows, rowKey } from "@/lib/review";
+import type { DayDetail, NonWorkSegment } from "@/lib/types";
 import { submitDayToZep } from "@/server/fns";
 import { timeToMin, fmtDuration, cn, endMinOf, fmtTime } from "@/lib/utils";
 import { LONG_DAY_MIN, LOW_CONFIDENCE } from "@/lib/status";
@@ -15,6 +16,13 @@ interface SubmitDialogProps {
   date: string;
   entries: SuggestedEntry[];
   options: ProjectTaskOption[];
+  detail: DayDetail;
+  nonWork: NonWorkSegment[];
+  gapCount: number;
+  partialCount: number;
+  onEdit: (id: string) => void;
+  beforeSubmit: () => Promise<void>;
+  onNext?: () => void;
   onSubmitted: () => void;
   /** Apply a task disambiguation pick to the underlying entry. */
   onPickTask?: (id: string, patch: { task: string; subtask?: string }) => void;
@@ -37,38 +45,53 @@ export function SubmitDialog({
   date,
   entries,
   options,
+  detail, nonWork, gapCount, partialCount, onEdit, beforeSubmit, onNext,
   onSubmitted,
   onPickTask,
 }: SubmitDialogProps) {
-  const validPairs = React.useMemo(
-    () => new Set(options.map((o) => `${o.projectName} ${o.taskName}`)),
-    [options]
-  );
-  const isValid = (e: SuggestedEntry) =>
-    validPairs.has(`${e.project} ${e.subtask ?? e.task}`);
-
+  const rows = React.useMemo(() => reviewRows(detail, entries, nonWork, options),
+    [detail, entries, nonWork, options]);
+  const groups = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.entry.project, row.billable]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(row);
+  }
   const [checked, setChecked] = React.useState<Set<string>>(new Set());
+  const editing = React.useRef<Set<string> | null>(null);
   const [phase, setPhase] = React.useState<Phase>("review");
   const [result, setResult] = React.useState<{
+    remaining: number;
     submitted: number;
     skipped: { from: string; to: string }[];
     errors: { entry: string; error: string; index?: number; candidates?: TaskCandidate[] }[];
     warnings: string[];
   } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const nextDay = open && phase === "done" && result?.remaining === 0 && gapCount === 0
+    ? onNext : undefined;
+  React.useEffect(() => {
+    if (!nextDay) return;
+    const advance = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "n" || event.repeat || event.isComposing ||
+          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      nextDay();
+    };
+    window.addEventListener("keydown", advance, true);
+    return () => window.removeEventListener("keydown", advance, true);
+  }, [nextDay]);
   const [ambiguities, setAmbiguities] = React.useState<Ambiguity[]>([]);
 
   React.useEffect(() => {
     if (open) {
-      // Default selection: approved & valid entries; if none are approved yet,
-      // fall back to the valid entries the analyzer was confident about —
-      // low-confidence rows must be ticked deliberately.
-      const approvedValid = entries.filter((e) => e.approved && isValid(e));
-      const base =
-        approvedValid.length > 0
-          ? approvedValid
-          : entries.filter((e) => isValid(e) && e.confidence >= LOW_CONFIDENCE);
-      setChecked(new Set(base.map((e) => e.id)));
+      const approvedBefore = editing.current;
+      setChecked(prev => new Set(rows.filter(r => !r.blocked && (
+        (approvedBefore && prev.has(r.key)) ||
+        (r.entry.approved && !approvedBefore?.has(r.key))
+      )).map(r => r.key)));
+      editing.current = null;
       setPhase("review");
       setResult(null);
       setError(null);
@@ -84,17 +107,26 @@ export function SubmitDialog({
       return next;
     });
 
-  const selected = entries.filter((e) => checked.has(e.id));
+  const rememberSelection = () => {
+    editing.current = new Set(rows.filter(r => r.entry.approved).map(r => r.key));
+  };
+  const closeReview = () => {
+    if (phase === "review") rememberSelection();
+    onClose();
+  };
+  const selectedRows = rows.filter(r => !r.blocked && checked.has(r.key));
+  const selected = selectedRows.map(r => ({ ...r.entry, billable: r.billable }));
+  const billed = selectedRows.reduce((sum, r) => sum + (r.billable ? duration(r.entry) : 0), 0);
   const totalMin = selected.reduce(
     (s, e) => s + Math.max(0, endMinOf(e.to) - timeToMin(e.from)),
     0
   );
 
-  const unreviewed = selected.filter((e) => !e.approved);
   const lowConf = selected.filter((e) => !e.approved && e.confidence < LOW_CONFIDENCE);
   const warnings = [
-    unreviewed.length > 0 &&
-      `${unreviewed.length} of ${selected.length} selected entries are not approved yet.`,
+    detail.unavailable.length > 0 && `${detail.unavailable.join(" and ")} unavailable. Coverage is incomplete.`,
+    gapCount > 0 && `Check uncovered activity before moving on (${gapCount}). Close to inspect.`,
+    partialCount > 0 && `Check partly covered quarters manually (${partialCount}).`,
     lowConf.length > 0 &&
       `${lowConf.length} selected ${lowConf.length === 1 ? "entry has" : "entries have"} confidence below ${LOW_CONFIDENCE}% (${lowConf
         .map((e) => `${e.from}–${fmtTime(e.to)}`)
@@ -112,6 +144,7 @@ export function SubmitDialog({
     try {
       // Send the FULL entries as reviewed in this dialog — the server books
       // exactly what is on screen, independent of pending autosaves.
+      await beforeSubmit();
       const res = await submitDayToZep({
         data: { date, entries: sent },
       });
@@ -139,7 +172,7 @@ export function SubmitDialog({
         setPhase("review");
         return;
       }
-      setResult(r);
+      setResult({ ...r, remaining: res.record.suggestions.length });
       setPhase("done");
       onSubmitted();
     } catch (err) {
@@ -149,14 +182,23 @@ export function SubmitDialog({
   };
 
   const pickCandidate = (a: Ambiguity, c: TaskCandidate) => {
-    onPickTask?.(a.id, { task: c.task, subtask: c.subtask });
+    const row = rows.find(r => r.entry.id === a.id);
+    const patch = { task: c.task, subtask: c.subtask };
+    if (row) setChecked(prev => {
+      if (!prev.has(row.key)) return prev;
+      const next = new Set(prev);
+      next.delete(row.key);
+      next.add(rowKey({ ...row.entry, ...patch, approved: false }, row.billable));
+      return next;
+    });
+    onPickTask?.(a.id, patch);
     setAmbiguities((cur) => cur.filter((x) => x.id !== a.id));
   };
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={closeReview}
       locked={phase === "submitting"}
       onConfirm={
         phase === "done" ? onClose : selected.length > 0 ? () => void submit() : undefined
@@ -164,80 +206,80 @@ export function SubmitDialog({
       title={
         phase === "done" ? `Submitted — ${date}` : `Submit to ZEP — ${date}`
       }
-      className="max-w-4xl"
+      className="review-panel max-w-5xl"
     >
       {phase !== "done" && (
         <>
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <table className="w-full text-sm">
-            <tbody>
-              {entries.map((e) => {
-                const valid = isValid(e);
-                const low = !e.approved && e.confidence < LOW_CONFIDENCE;
-                return (
-                  <tr
-                    key={e.id}
-                    className={cn(
-                      "[&>td]:border-b [&>td]:border-border/50 [&>td]:py-1.5",
-                      low && "bg-warn/[0.08]",
-                      !checked.has(e.id) && "opacity-45"
-                    )}
-                  >
-                    <td className="w-8">
-                      <input
-                        type="checkbox"
-                        checked={checked.has(e.id)}
-                        disabled={!valid}
-                        onChange={() => toggle(e.id)}
-                        className="size-4 accent-[var(--primary)] cursor-pointer"
-                      />
-                    </td>
-                    <td className="w-28 whitespace-nowrap tabular-nums">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1"
+            onKeyDown={event => {
+              if (event.ctrlKey || event.metaKey || event.altKey || !["j", "k"].includes(event.key)) return;
+              const el = document.activeElement?.closest("[data-review-row]");
+              const boxes = Array.from(event.currentTarget.querySelectorAll<HTMLInputElement>("[data-review-row] input"));
+              if (event.key === "k") boxes.reverse();
+              const current = boxes.findIndex(box => el?.contains(box));
+              boxes.slice(current + 1).find(box => !box.disabled)?.focus();
+            }}>
+          <p className="mb-3 text-xs text-muted-foreground">
+            Check each customer against the activity. Expand notes for evidence. <span className="max-sm:hidden">Tab to a row, then J/K to move and Space to select.</span>
+          </p>
+          {Array.from(groups, ([group, items]) => {
+            const first = items[0];
+            const eligible = items.filter(canGroup);
+            const all = eligible.every(r => checked.has(r.key));
+            const sum = items.reduce((m, r) => m + (checked.has(r.key) && !r.blocked ? duration(r.entry) : 0), 0);
+            return (
+              <section key={group} className="mb-3 rounded-lg border border-border">
+                <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-lg bg-secondary px-3 py-2 text-sm max-sm:gap-y-1">
+                  <strong>{first.entry.project || "Choose project"}</strong>
+                  <span className={first.billable ? "font-semibold text-warn" : "text-muted-foreground"}>
+                    {first.billable == null ? "Unknown billing" : first.billable ? "Billable" : "Non-billable"}
+                  </span>
+                  <span className="ml-auto tabular-nums">{fmtDuration(sum)} selected</span>
+                  {eligible.length > 1 && (
+                    <Button size="sm" variant="outline" disabled={phase === "submitting"}
+                      onClick={() => {
+                        const next = new Set(checked);
+                        for (const r of eligible) all ? next.delete(r.key) : next.add(r.key);
+                        setChecked(next);
+                      }}>
+                      {all ? "Clear" : "Select"} {eligible.length} routine
+                    </Button>
+                  )}
+                  {first.project?.projectDescription && <div className="w-full text-xs text-muted-foreground">{first.project.projectDescription}</div>}
+                </div>
+                {items.map(({entry: e, key, evidence, blocked, caution}) => (
+                  <div key={key} data-review-row className={cn("flex items-start gap-3 border-t border-border/60 px-3 py-2 text-xs",
+                    checked.has(key) && !blocked && "bg-ok/[0.07]")}>
+                    <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap tabular-nums max-sm:min-h-11">
+                      <input type="checkbox" className="size-4 accent-[var(--primary)] max-sm:size-6"
+                        disabled={!!blocked || phase === "submitting"} checked={!blocked && checked.has(key)}
+                        onChange={() => toggle(key)} />
                       {e.from}–{fmtTime(e.to)}
-                    </td>
-                    <td className="w-64 pr-2">
-                      <div className="truncate font-medium">{e.project}</div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {e.subtask ? `${e.task} / ${e.subtask}` : e.task}
-                        {e.billable !== undefined &&
-                          (e.billable ? " · billable" : " · non-bill")}
-                      </div>
-                    </td>
-                    <td className="pr-2 text-xs text-muted-foreground">
-                      <div className="line-clamp-2">{e.note}</div>
-                      {low && e.reasoning && (
-                        <div className="mt-0.5 line-clamp-2 text-warn/90" title={e.reasoning}>
-                          {e.reasoning}
-                        </div>
-                      )}
-                      {!valid && (
-                        <span className="mt-0.5 inline-flex items-center gap-1 text-bad">
-                          <AlertTriangle size={11} /> unknown project/task — fix in the
-                          table first
-                        </span>
-                      )}
-                    </td>
-                    <td className="w-16 text-right whitespace-nowrap">
-                      {e.approved && (
-                        <Check size={12} className="mr-1 inline text-ok" aria-label="approved" />
-                      )}
-                      <Badge
-                        variant={
-                          e.confidence >= 75 ? "ok" : e.confidence >= 45 ? "warn" : "bad"
-                        }
-                      >
-                        {e.confidence}
-                      </Badge>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </label>
+                    <span className="w-36 break-words font-medium max-sm:w-auto max-sm:text-right max-sm:text-muted-foreground">{e.subtask ? e.task + " / " + e.subtask : e.task}</span>
+                    <details className="group min-w-0 flex-1 break-words max-sm:col-span-full max-sm:row-start-2">
+                      <summary className="cursor-pointer">
+                        {e.note || "No note"}
+                        {caution && <strong className="ml-2 text-warn">{caution}</strong>}
+                        <div className="truncate text-muted-foreground group-open:whitespace-normal">{evidence[0]}</div>
+                      </summary>
+                      {e.reasoning && <p className="my-1 text-info">AI · {e.reasoning}</p>}
+                      {evidence.slice(1).map(t => <div key={t} className="text-muted-foreground">{t}</div>)}
+                    </details>
+                    <button disabled={phase === "submitting"} className="cursor-pointer text-primary hover:underline max-sm:size-11"
+                      onClick={() => {
+                        rememberSelection();
+                        onEdit(e.id);
+                      }}>Edit</button>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
           </div>
 
           {warnings.length > 0 && phase === "review" && (
-            <div className="mt-3 shrink-0 space-y-0.5 rounded-md border border-warn/40 bg-warn/10 p-2 text-sm text-warn">
+            <div className="mt-3 shrink-0 space-y-0.5 rounded-md border border-warn/40 bg-warn/10 p-2 text-sm text-warn max-sm:mt-1 max-sm:max-h-[13dvh] max-sm:overflow-auto max-sm:text-xs">
               {warnings.map((w) => (
                 <div key={w} className="flex items-start gap-1.5">
                   <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {w}
@@ -280,17 +322,17 @@ export function SubmitDialog({
             </div>
           )}
 
-          <div className="mt-4 flex shrink-0 items-center justify-between border-t border-border/60 pt-3">
+          <div className="mt-4 flex shrink-0 items-center justify-between border-t border-border/60 pt-3 max-sm:mt-2 max-sm:flex-col max-sm:gap-2 max-sm:pt-2">
             <div className="text-sm text-muted-foreground">
-              {selected.length} entries ·{" "}
+              {selected.length}/{entries.length} entries · {fmtDuration(billed)} billable ·{" "}
               <span className="font-semibold text-foreground">
                 {fmtDuration(totalMin)}
               </span>{" "}
-              → ZEP on {date}
+              <span className="max-sm:hidden">→ ZEP on {date}</span>
             </div>
-            <div className="flex gap-2">
-              <Button variant="secondary" onClick={onClose} disabled={phase === "submitting"}>
-                Cancel
+            <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+              <Button variant="secondary" onClick={closeReview} disabled={phase === "submitting"}>
+                Back to day
               </Button>
               <Button
                 onClick={submit}
@@ -302,7 +344,7 @@ export function SubmitDialog({
                   </>
                 ) : (
                   <>
-                    <Send size={13} /> Submit {selected.length} entries
+                    <Send size={13} /> Submit {selected.length} {selected.length === 1 ? "entry" : "entries"}
                     <kbd className="ml-1 rounded bg-black/20 px-1 text-[10px] font-normal opacity-80">
                       Ctrl+↵
                     </kbd>
@@ -344,8 +386,18 @@ export function SubmitDialog({
               ))}
             </div>
           )}
+          {partialCount > 0 && <p className="text-sm text-warn">Partly covered quarters ({partialCount}) still need a manual check.</p>}
           <div className="flex justify-end">
-            <Button onClick={onClose}>Close</Button>
+            {result.remaining > 0 || gapCount > 0 ? (
+              <Button onClick={onClose}>Continue review · {result.remaining} drafts · {gapCount} gaps</Button>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={onClose}>Close</Button>
+                {nextDay && <Button className="ml-2" onClick={nextDay} aria-keyshortcuts="n">
+                  Next day → <kbd className="border-current/30 bg-transparent text-inherit">N</kbd>
+                </Button>}
+              </>
+            )}
           </div>
         </div>
       )}

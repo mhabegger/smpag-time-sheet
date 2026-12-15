@@ -70,7 +70,7 @@ export function projectColor(project: string): string {
 
 /** Below this confidence a suggestion needs a closer look (and carries reasoning). */
 export const LOW_CONFIDENCE = 70;
-/** "Approve confident" approves unapproved, valid rows at or above this. */
+/** Minimum confidence for grouped non-billable review. */
 export const CONFIDENT = 80;
 /** A day total above this many minutes gets a warning before submitting. */
 export const LONG_DAY_MIN = 12 * 60;

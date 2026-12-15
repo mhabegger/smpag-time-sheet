@@ -31,7 +31,7 @@ import { loadAllDays, loadDay, updateDay, emptyRecord } from "./store.js";
 import { queueStatus, isQueued } from "./queue.js";
 import { backendSummary, type ModelTier } from "./llm.js";
 import { editEntries, type EditOutcome } from "./analyzer.js";
-import { timeToMin } from "../lib/utils.js";
+import { minToTime, timeToMin } from "../lib/utils.js";
 import type {
   ChatRef,
   DashboardData,
@@ -41,6 +41,7 @@ import type {
   DayStatus,
   SuggestedEntry,
   TimelineBucket,
+  ZepEntryView,
 } from "../lib/types.js";
 import { endMinutes, ZEP_END_OF_DAY, type SubmitEntry } from "../zep/submit-lib.js";
 
@@ -76,9 +77,9 @@ function resolveStatus(opts: {
   // A submit only fully settles the day when no suggestions are left to review.
   if (record?.submitResult && record.suggestions.length === 0) return "submitted";
 
-  const covered = zepMin > 0 && zepMin >= activeMin * 0.6;
-  if (covered) return "submitted";
   if (record && record.suggestions.length > 0) return "analyzed";
+  if (record?.status === "submitted" && zepMin > 0) return "submitted";
+  if (zepMin > 0 && activeMin - zepMin < 15) return "submitted";
   // Analyzed with nothing left to book (all private/away, or every row
   // removed) → the day is settled, never "suggestions ready".
   if (record?.analysis && (record.status === "analyzed" || record.status === "empty"))
@@ -101,6 +102,77 @@ async function reconcileStaleAnalyzing(record: DayRecord): Promise<DayRecord> {
   if (record.status !== "analyzing" || isQueued(record.date)) return record;
   return updateDay(record.date, (r) => {
     r.status = r.suggestions.length > 0 ? "analyzed" : r.error ? "error" : "missing";
+  });
+}
+
+const endMin = (t: string) => (t === "23:59" ? 24 * 60 : timeToMin(t));
+
+/**
+ * The parts of a suggestion that ZEP entries (with any project) don't cover yet.
+ * ZEP is the record: a covered part would be skipped as a conflict on submit,
+ * so only uncovered parts of 15 minutes or more stay bookable.
+ */
+export function uncoveredParts(s: SuggestedEntry, zep: Pick<ZepEntryView, "from" | "to">[]): SuggestedEntry[] {
+  const parts: SuggestedEntry[] = [];
+  let at = timeToMin(s.from);
+  const stop = endMin(s.to);
+  const keep = (from: number, to: number) => {
+    if (to - from < 15) return;
+    const whole = from === timeToMin(s.from) && to === stop;
+    parts.push({
+      ...s,
+      id: whole ? s.id : `${s.id}-${from}`,
+      approved: whole ? s.approved : false,
+      from: minToTime(from),
+      to: to === 24 * 60 ? "23:59" : minToTime(to),
+    });
+  };
+  for (const z of [...zep].sort((a, b) => timeToMin(a.from) - timeToMin(b.from))) {
+    const zs = timeToMin(z.from);
+    const ze = endMin(z.to);
+    if (ze <= at) continue;
+    if (zs >= stop) break;
+    keep(at, Math.min(zs, stop));
+    at = Math.max(at, ze);
+    if (at >= stop) break;
+  }
+  keep(at, stop);
+  return parts;
+}
+
+// Compute the same coverage for calendar counts without modifying saved drafts.
+function dashboardRecord(record: DayRecord | undefined, bookings: { from: string; to: string }[]) {
+  if (!record?.suggestions.length || !bookings.length) return record ?? null;
+  const spans = bookings.map(b => ({
+    from: b.from.slice(0, 5),
+    to: endMinutes(b.to) === 1440 ? "23:59" : b.to.slice(0, 5),
+  }));
+  const suggestions = record.suggestions.flatMap(s => uncoveredParts(s, spans));
+  const status = !suggestions.length && record.status === "analyzed" ? "submitted" as const : record.status;
+  return { ...record, suggestions, status };
+}
+
+/**
+ * Self-heal suggestions that were booked elsewhere (the CLI, another checkout
+ * with its own data folder, or edited before submitting): cut them down to
+ * what ZEP doesn't cover yet, so booked time is never shown or offered twice.
+ */
+async function dropBookedSuggestions(
+  record: DayRecord,
+  zep: ZepEntryView[]
+): Promise<DayRecord> {
+  const trim = (list: SuggestedEntry[]) => list.flatMap((s) => uncoveredParts(s, zep));
+  const changed = (list: SuggestedEntry[]) => {
+    const next = trim(list);
+    return (
+      next.length !== list.length ||
+      next.some((n, i) => n.from !== list[i].from || n.to !== list[i].to)
+    );
+  };
+  if (zep.length === 0 || !changed(record.suggestions)) return record;
+  return updateDay(record.date, (r) => {
+    r.suggestions = trim(r.suggestions);
+    if (r.status === "analyzed" && r.suggestions.length === 0) r.status = "submitted";
   });
 }
 
@@ -144,11 +216,11 @@ export async function getDashboardData(
     d = addDays(d, 1)
   ) {
     const date = format(d, "yyyy-MM-dd");
-    const record = records.get(date) ?? null;
     const rawActive = Math.round(usage.get(date)?.activeMin ?? 0);
     const unattendedMin = Math.min(rawActive, unattended.get(date) ?? 0);
     const activeMin = rawActive - unattendedMin;
     const zepList = zepByDay.get(date) ?? [];
+    const record = dashboardRecord(records.get(date), zepList);
     const zepMin = zepList.reduce(
       (s, a) =>
         s + Math.max(0, endMinutes(a.to) - timeToMin(a.from.slice(0, 5))),
@@ -209,11 +281,11 @@ export async function getMonthData(month?: string): Promise<import("../lib/types
       d = addDays(d, 1)
     ) {
       const date = format(d, "yyyy-MM-dd");
-      const record = records.get(date) ?? null;
       const rawActive = Math.round((usage as Map<string, { activeMin: number }>).get(date)?.activeMin ?? 0);
       const unattendedMin = Math.min(rawActive, unattended.get(date) ?? 0);
       const activeMin = rawActive - unattendedMin;
       const zepList = (zepByDay as Map<string, { from: string; to: string }[]>).get(date) ?? [];
+      const record = dashboardRecord(records.get(date), zepList);
       const zepMin = zepList.reduce(
         (s, a) => s + Math.max(0, endMinutes(a.to) - timeToMin(a.from.slice(0, 5))),
         0
@@ -347,6 +419,7 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     zepByDay.status === "fulfilled"
       ? await toEntryViews(date, zepByDay.value.get(date) ?? [])
       : [];
+  record = await dropBookedSuggestions(record, zepEntries);
 
   return {
     record,
@@ -362,6 +435,10 @@ export async function getDayDetail(date: string): Promise<DayDetail> {
     screenshots: screenshots.status === "fulfilled" ? screenshots.value : [],
     calendar:
       calendar.status === "fulfilled" ? calendar.value : { status: "error", events: [] },
+    unavailable: [
+      ...(dumpResult.status === "rejected" ? ["Activity"] : []),
+      ...(zepByDay.status === "rejected" ? ["ZEP"] : []),
+    ],
     isToday: date === today,
   };
 }
