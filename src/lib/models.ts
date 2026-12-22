@@ -8,16 +8,16 @@ export const TIERS: { id: ModelTier; label: string; hint: string }[] = [
   {
     id: "fast",
     label: "Fast",
-    hint: "Haiku 4.5 via the SDK — a few seconds each. Cheapest; weakest at ambiguous days.",
+    hint: "Haiku 5.5 for routine days.",
   },
   {
     id: "balanced",
     label: "Balanced",
-    hint: "Sonnet 5 via the SDK (subscription) — seconds per day.",
+    hint: "Sonnet 5.6 for everyday analysis.",
   },
   {
     id: "best",
     label: "Best",
-    hint: "Opus 5.5 (default) via the SDK (subscription) — most accurate, still well under a minute per day.",
+    hint: "Opus 5.6 (default) for complex days.",
   },
 ];

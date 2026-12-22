@@ -26,23 +26,18 @@ export { type ModelTier, DEFAULT_TIER };
 
 /** Model id per tier (same ids for the API and the CLI). */
 const MODEL: Record<ModelTier, string> = {
-  fast: "claude-haiku-4-5",
-  balanced: "claude-sonnet-5",
-  best: "claude-opus-5-5",
+  fast: "claude-haiku-5-5",
+  balanced: "claude-sonnet-5-6",
+  best: "claude-opus-5-6",
 };
 
 export const TIER_LABEL: Record<ModelTier, string> = {
-  fast: "Fast · Haiku 4.5",
-  balanced: "Balanced · Sonnet 5",
-  best: "Best · Opus 5.5",
+  fast: "Fast · Haiku 5.5",
+  balanced: "Balanced · Sonnet 5.6",
+  best: "Best · Opus 5.6",
 };
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
-
-/** Haiku 4.5 rejects the effort parameter; everything newer accepts it. */
-function supportsEffort(model: string): boolean {
-  return !model.startsWith("claude-haiku");
-}
 
 function parseEffort(e: string | undefined, fallback: Effort): Effort {
   return e === "low" || e === "medium" || e === "high" || e === "xhigh" || e === "max"
@@ -50,7 +45,7 @@ function parseEffort(e: string | undefined, fallback: Effort): Effort {
     : fallback;
 }
 
-/** Analysis effort (Opus 5.5 defaults to medium; override via TIMESHEET_EFFORT). */
+/** Single-day analysis defaults to medium unless TIMESHEET_EFFORT overrides it. */
 function analysisEffort(): Effort {
   return parseEffort(process.env.TIMESHEET_EFFORT, "medium");
 }
@@ -283,7 +278,7 @@ async function runViaApi<T>(
       messages: [{ role: "user", content: prompt.user }],
       output_config: {
         format: zodOutputFormat(schema as ZodType<object>),
-        ...(supportsEffort(model) ? { effort } : {}),
+        effort,
       },
       ...(fast ? { speed: "fast" as const } : {}),
     });

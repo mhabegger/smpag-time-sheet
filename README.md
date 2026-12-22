@@ -88,9 +88,9 @@ Pick a model tier per analysis (Fast / Balanced / Best selector, top-right):
 
 | Tier | Model | Typical time per day |
 |------|-------|----------------------|
-| **Fast** | Haiku 4.5 | a few seconds |
-| **Balanced** | Sonnet 5 | ~10–20 s |
-| **Best** (default) | Opus 5.5 | ~15–60 s (busy days take longest) |
+| **Fast** | Haiku 5.5 | a few seconds |
+| **Balanced** | Sonnet 5.6 | ~10–20 s |
+| **Best** (default) | Opus 5.6 | ~15–60 s (busy days take longest) |
 
 Most of the time is output: thinking plus the entry list. Batch catch-up
 ("Analyze next 5" / "All missing") therefore runs at **low effort** (no thinking),
